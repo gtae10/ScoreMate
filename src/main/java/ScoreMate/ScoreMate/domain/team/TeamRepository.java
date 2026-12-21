@@ -13,4 +13,6 @@ public interface TeamRepository extends JpaRepository<Team, Long> {
     boolean existsByExternalId(String externalId);
 
     List<Team> findByLeague(League league);
+
+    Optional<Team> findByLeagueAndName(League league, String name);
 }

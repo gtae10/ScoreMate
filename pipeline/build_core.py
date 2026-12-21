@@ -8,8 +8,11 @@ games는 행을 지우지 않고 갱신하므로 다시 실행해도 경기 id�
 """
 import argparse
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+
+import pymysql
 
 from db import connect, require_tables
 from load_pitches import REVISION, SHA256
@@ -53,7 +56,7 @@ def build_season(conn, season):
     lo, hi = span(season)
     with conn.cursor() as cur:
         cur.execute("""
-            INSERT INTO games (league, season, game_date, home_team_id, away_team_id, doubleheader_no,
+            INSERT INTO games (league, season, game_date, home_team_id, away_team_id, doubleheader_no, status,
                                source_game_id, home_score, away_score, innings)
             SELECT * FROM (
             WITH last_row AS (
@@ -63,29 +66,31 @@ def build_season(conn, season):
               FROM raw_pitches WHERE game_pk >= %(lo)s AND game_pk < %(hi)s
             )
             SELECT %(league)s league, %(season)s season, r.game_date, h.id home_team_id, a.id away_team_id,
-                   CAST(SUBSTRING(r.game_pk, 13, 1) AS UNSIGNED) doubleheader_no, r.game_pk,
+                   CAST(SUBSTRING(r.game_pk, 13, 1) AS UNSIGNED) doubleheader_no, 'FINISHED' status, r.game_pk,
                    r.post_home_score home_score, r.post_away_score away_score, r.innings
             FROM last_row r
             JOIN teams h ON h.league = %(league)s AND h.code = r.home_team
             JOIN teams a ON a.league = %(league)s AND a.code = r.away_team
             WHERE r.rn = 1
-            ) src ON DUPLICATE KEY UPDATE season = src.season, game_date = src.game_date,
+            ) src ON DUPLICATE KEY UPDATE source_game_id = src.game_pk, status = src.status,
+              season = src.season, game_date = src.game_date,
               home_team_id = src.home_team_id, away_team_id = src.away_team_id,
               doubleheader_no = src.doubleheader_no, home_score = src.home_score,
               away_score = src.away_score, innings = src.innings
         """, dict(lo=lo, hi=hi, league=LEAGUE, season=season))
         # 원본에서 사라진 경기는 지운다 (타석/투구는 FK CASCADE로 함께 지워진다).
+        # 크롤러가 만든 경기(source_game_id 없음)는 건드리지 않는다.
         cur.execute("""
             DELETE g FROM games g
-            WHERE g.league = %s AND g.season = %s AND NOT EXISTS (
+            WHERE g.league = %s AND g.season = %s AND g.source_game_id IS NOT NULL AND NOT EXISTS (
               SELECT 1 FROM raw_pitches r WHERE r.game_pk = g.source_game_id)
         """, (LEAGUE, season))
         cur.execute("""
-            DELETE p FROM pitches p JOIN games g ON g.id = p.game_id WHERE g.league = %s AND g.season = %s
+            DELETE p FROM pitches p JOIN games g ON g.id = p.game_id WHERE g.league = %s AND g.season = %s AND g.source_game_id IS NOT NULL
         """, (LEAGUE, season))
         cur.execute("""
             DELETE pa FROM plate_appearances pa JOIN games g ON g.id = pa.game_id
-            WHERE g.league = %s AND g.season = %s
+            WHERE g.league = %s AND g.season = %s AND g.source_game_id IS NOT NULL
         """, (LEAGUE, season))
         # 타석 시작 상황은 첫 행, 결과(타자/투수/이벤트/종료 상황)는 마지막 행에서 가져온다.
         cur.execute("""
@@ -129,6 +134,33 @@ def build_season(conn, season):
             JOIN people b ON b.source_id = r.batter
             WHERE r.game_pk >= %s AND r.game_pk < %s AND r.pitch_number > 0
         """, (lo, hi))
+        # 앱 상세 화면의 점수판: 이닝별 점수("0,2,0,...", 열리지 않은 이닝은 "-")와 안타 수
+        cur.execute("""
+            UPDATE games g JOIN (
+              WITH RECURSIVE n (inning) AS (SELECT 1 UNION ALL SELECT inning + 1 FROM n WHERE inning < 15),
+              half AS (
+                SELECT pa.game_id, pa.inning, pa.is_bottom, SUM(pa.runs_scored) runs, SUM(e.is_hit) hits
+                FROM plate_appearances pa JOIN games g ON g.id = pa.game_id
+                LEFT JOIN event_types e ON e.code = pa.event_code
+                WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL
+                GROUP BY pa.game_id, pa.inning, pa.is_bottom
+              ), grid AS (
+                SELECT g.id game_id, n.inning, b.is_bottom FROM games g
+                JOIN n ON n.inning <= g.innings CROSS JOIN (SELECT FALSE is_bottom UNION ALL SELECT TRUE) b
+                WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL
+              )
+              SELECT grid.game_id,
+                GROUP_CONCAT(IF(grid.is_bottom, NULL, COALESCE(h.runs, '-')) ORDER BY grid.inning) away_innings,
+                GROUP_CONCAT(IF(grid.is_bottom, COALESCE(h.runs, '-'), NULL) ORDER BY grid.inning) home_innings,
+                SUM(IF(grid.is_bottom, 0, h.hits)) away_hits, SUM(IF(grid.is_bottom, h.hits, 0)) home_hits
+              FROM grid LEFT JOIN half h USING (game_id, inning, is_bottom)
+              GROUP BY grid.game_id
+            ) line ON line.game_id = g.id
+            -- 자기 시즌 행만 시즌 인덱스로 잠근다. 없으면 다른 시즌 변환이 잠근 행까지 읽으려다 교착 상태가 된다.
+            SET g.away_innings = line.away_innings, g.home_innings = line.home_innings,
+                g.away_hits = line.away_hits, g.home_hits = line.home_hits
+            WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL
+        """, dict(league=LEAGUE, season=season))
         validate(cur, season)
 
 
@@ -136,16 +168,17 @@ def build_season(conn, season):
 CHECKS = {
     "경기 수": """
         SELECT (SELECT COUNT(DISTINCT game_pk) FROM raw_pitches WHERE game_pk >= %(lo)s AND game_pk < %(hi)s),
-               (SELECT COUNT(*) FROM games WHERE league = %(league)s AND season = %(season)s)""",
+               (SELECT COUNT(*) FROM games WHERE league = %(league)s AND season = %(season)s
+                AND source_game_id IS NOT NULL)""",
     "타석 수": """
         SELECT (SELECT COUNT(*) FROM (SELECT DISTINCT game_pk, at_bat_number FROM raw_pitches
                                       WHERE game_pk >= %(lo)s AND game_pk < %(hi)s) x),
                (SELECT COUNT(*) FROM plate_appearances pa JOIN games g ON g.id = pa.game_id
-                WHERE g.league = %(league)s AND g.season = %(season)s)""",
+                WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL)""",
     "투구 수": """
         SELECT (SELECT COUNT(*) FROM raw_pitches WHERE game_pk >= %(lo)s AND game_pk < %(hi)s AND pitch_number > 0),
                (SELECT COUNT(*) FROM pitches p JOIN games g ON g.id = p.game_id
-                WHERE g.league = %(league)s AND g.season = %(season)s)""",
+                WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL)""",
     # 주자는 LEFT JOIN으로 붙으므로 선수 매칭이 빠지면 조용히 NULL이 된다. 개수로 대조한다.
     # (원본의 주자 값은 타석 안에서 바뀌지 않으므로 어느 행에서 세어도 같다)
     "주자 수 (타석 시작/종료)": """
@@ -158,7 +191,7 @@ CHECKS = {
                               SUM((runner_1b_after_id IS NOT NULL) + (runner_2b_after_id IS NOT NULL)
                                   + (runner_3b_after_id IS NOT NULL)))
                 FROM plate_appearances pa JOIN games g ON g.id = pa.game_id
-                WHERE g.league = %(league)s AND g.season = %(season)s)""",
+                WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL)""",
     # 구단 코드를 모르면 경기가 갱신되지 않고 예전 행이 남을 수 있어서 원본과 직접 대조한다.
     "구단이 원본과 다른 경기": """
         SELECT 0, COUNT(*) FROM (
@@ -172,7 +205,7 @@ CHECKS = {
     "득점 합계가 안 맞는 경기": """
         SELECT 0, COUNT(*) FROM (
           SELECT g.id FROM games g JOIN plate_appearances pa ON pa.game_id = g.id
-          WHERE g.league = %(league)s AND g.season = %(season)s
+          WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL
           GROUP BY g.id, g.home_score, g.away_score
           HAVING SUM(IF(pa.is_bottom, pa.runs_scored, 0)) <> g.home_score
               OR SUM(IF(pa.is_bottom, 0, pa.runs_scored)) <> g.away_score) bad""",
@@ -195,7 +228,7 @@ CHECKS = {
           JOIN games g ON g.id = pa.game_id
           JOIN event_types e ON e.code = pa.event_code
           JOIN people p ON p.id = pa.batter_id
-          WHERE g.league = %(league)s AND g.season = %(season)s GROUP BY p.source_id
+          WHERE g.league = %(league)s AND g.season = %(season)s AND g.source_game_id IS NOT NULL GROUP BY p.source_id
         )
         SELECT 0, COUNT(*) FROM raw_line r LEFT JOIN core_line c USING (source_id)
         WHERE NOT (r.ab <=> c.ab AND r.h <=> c.h AND r.hr <=> c.hr AND r.bb <=> c.bb AND r.so <=> c.so)""",
@@ -222,14 +255,30 @@ def record(conn, season, status, started, rows=None, error=None):
     conn.commit()
 
 
+RETRYABLE = {1205, 1213}  # 잠금 대기 시간 초과, 교착 상태
+
+
+def build_with_retry(conn, season, attempts=3):
+    for attempt in range(1, attempts + 1):
+        try:
+            build_season(conn, season)
+            return
+        except pymysql.err.OperationalError as e:
+            conn.rollback()
+            if e.args[0] not in RETRYABLE or attempt == attempts:
+                raise
+            print(f"{season}: 잠금 충돌로 다시 시도 ({attempt}/{attempts - 1})", file=sys.stderr)
+            time.sleep(attempt)
+
+
 def run(season, conn=None):
     conn = conn or connect()
     started = datetime.now()
     try:
-        build_season(conn, season)
+        build_with_retry(conn, season)
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM plate_appearances pa JOIN games g ON g.id = pa.game_id "
-                        "WHERE g.league = %s AND g.season = %s", (LEAGUE, season))
+                        "WHERE g.league = %s AND g.season = %s AND g.source_game_id IS NOT NULL", (LEAGUE, season))
             rows = cur.fetchone()[0]
         conn.commit()
     except Exception as e:

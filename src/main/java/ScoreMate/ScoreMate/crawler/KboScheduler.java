@@ -83,8 +83,6 @@ public class KboScheduler {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
-        matchService.deduplicateMatches();
-
         LocalDate today = LocalDate.now();
         List<CrawledMatchDto> thisMonth = kboCrawler.crawlByMonth(today.getYear(), today.getMonthValue());
         matchService.syncCrawledMatches(League.KBO, thisMonth);

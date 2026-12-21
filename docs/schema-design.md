@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 원본 | `raw_pitches`, `ingest_runs` | `pipeline/load_pitches.py` | 데이터셋을 컬럼 그대로 보존. 문제가 생기면 여기서 다시 만든다 |
 | 핵심 | `people`, `games`, `plate_appearances`, `pitches` + 코드 테이블 | `pipeline/build_core.py` | 정규화한 사실 테이블. 분석과 학습은 여기를 읽는다 |
-| 앱 | `matches`, `players`, `player_records`, `standings`, `teams` 등 | JPA 엔티티 | 화면과 실시간 수집용. 크롤러가 꺼져 있어 지금은 대부분 비어 있다 |
+| 앱 | `game_live_states`, `players`, `player_records`, `standings`, `teams` 등 | JPA 엔티티 | 화면과 실시간 수집용. `games`는 앱과 핵심 계층이 같이 쓴다 |
 | 집계 | (4단계에서 추가) | | 튜닝 측정 후 필요한 것만 만든다 |
 
 ## 핵심 테이블 ERD
@@ -16,6 +16,7 @@
 ```mermaid
 erDiagram
     teams ||--o{ games : "home / away"
+    games ||--o| game_live_states : "진행 중일 때만"
     games ||--o{ plate_appearances : ""
     plate_appearances ||--o{ pitches : ""
     people ||--o{ plate_appearances : "batter / pitcher / runners"
@@ -94,9 +95,21 @@ erDiagram
 `teams`, `games`, `people`은 종목과 무관하게 쓰고, 야구 전용은 `plate_appearances`와 `pitches`뿐이다.
 나중에 K리그를 붙이면 `games`를 그대로 쓰고 축구 이벤트 테이블만 추가한다. 구단은 `(league, code)`로 식별한다.
 
-### 9. 앱의 `matches`와 아직 합치지 않았다
-`matches`는 실시간 화면용 컬럼(주자·볼카운트·수비 9명)이 섞여 있고 JPA 엔티티와 묶여 있다.
-지금 합치면 앱 코드를 크게 바꿔야 해서, 앱이 `games`를 읽도록 바꾸는 작업과 함께 나중에 한다.
+### 9. 앱의 `matches`를 `games`로 합쳤다 (V3)
+경기는 이제 `games` 한 곳에만 있고, 앱의 `Match` 엔티티와 파이프라인이 같은 행을 쓴다. 대시보드에 2023~2026 실제 경기가 나온다.
+
+- **실시간 상태 분리**: 주자·볼카운트·수비·문자중계(최대 2KB)는 10초마다 바뀌는 값이라 `game_live_states`(경기와 1:1)로 뺐다.
+  진행 중이었던 경기에만 행이 생기고, JPA는 `@SecondaryTable` + `@DynamicUpdate`로 바뀐 테이블·컬럼만 갱신한다.
+  분석 쿼리와 변환 배치는 좁은 `games` 행만 읽는다.
+- **날짜별 조회**: 예전 `matches`는 `match_date`에 인덱스가 없어 전체를 읽었다. 지금은 자연키 유일 인덱스
+  `(league, game_date, home_team_id, doubleheader_no)`의 앞부분으로 찾고, 두 팀을 `join fetch`로 함께 가져와
+  대시보드 한 화면이 쿼리 1번으로 끝난다(경기마다 팀을 따로 조회하는 N+1 없음).
+- **출처가 둘인 경기**: 데이터셋 경기는 `source_game_id`, 크롤러 경기는 `external_id`로 식별한다. 크롤러는 자기 id로 못 찾으면
+  자연키로 찾아 같은 행에 합친다. 예전의 이름 기준 중복 정리는 지웠다. 유일키가 중복을 막고, 그 정리는 더블헤더 2경기를 중복으로 지울 수 있었다.
+- **팀은 외래 키**: 경기의 팀을 이름 문자열 대신 `teams`의 id로 저장한다.
+- **엔티티 타입에 맞춘 컬럼**: Hibernate `validate`가 타입까지 확인해서 `games`의 점수·시즌 등은 TINYINT 대신 INT로 바꿨다. 행이 수천 개라 크기 차이는 무시할 만하다.
+- **마이그레이션 안전장치**: 기존 `matches` 행을 옮기고 예측·직관 모임의 외래 키를 새 id로 바꾼다. 구단 이름을 모르는 행이 있으면 `matches`를 지우기 전에 멈춘다.
+  MySQL은 DDL이 트랜잭션에 묶이지 않아 실패하면 앞부분만 남는다. 그래서 개발 DB를 복제한 DB에서 먼저 리허설하고 적용했다.
 
 ### 10. 보조 인덱스는 거의 두지 않았다
 기본 키와 유일·외래 키 인덱스만 있다. 어떤 인덱스가 필요한지는 4단계에서 느린 쿼리의 실행 계획을 보고 정한다.
