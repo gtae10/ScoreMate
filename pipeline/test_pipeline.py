@@ -1,0 +1,119 @@
+"""pytest. DB 테스트는 별도의 scoremate_test DB를 만들어 쓰고 지운다 (.env의 root 비밀번호 사용)."""
+import numpy as np
+import pandas as pd
+import pytest
+
+import load_pitches as lp
+from db import connect, create_tables, load_env, parse_jdbc_url
+from train_win_prob import add_label
+from win_prob_model import FEATURES, MarkovWinProb, candidates
+
+SEASON = 2023
+
+
+@pytest.fixture(scope="module")
+def sample():
+    df = pd.read_parquet(lp.fetch(SEASON))
+    return df[df.game_pk.isin(df.game_pk.unique()[:3])]
+
+
+@pytest.fixture()
+def conn():
+    root = dict(user="root", password=load_env()["DB_ROOT_PASSWORD"])
+    admin = connect(**root)
+    with admin.cursor() as cur:
+        cur.execute("DROP DATABASE IF EXISTS scoremate_test")
+        cur.execute("CREATE DATABASE scoremate_test")
+    c = connect(**root, database="scoremate_test")
+    create_tables(c)
+    yield c
+    c.close()
+    with admin.cursor() as cur:
+        cur.execute("DROP DATABASE scoremate_test")
+    admin.close()
+
+
+def count(conn, table="raw_pitches"):
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT COUNT(*) FROM {table}")
+        return cur.fetchone()[0]
+
+
+def test_jdbc_url():
+    assert parse_jdbc_url("jdbc:mysql://127.0.0.1:3307/scoremate?a=b") == ("127.0.0.1", 3307, "scoremate")
+    with pytest.raises(ValueError):
+        parse_jdbc_url("postgres://x")
+
+
+def test_null_변환():
+    assert lp.to_rows(pd.DataFrame({"a": [1.5, np.nan], "b": ["x", None]})) == [(1.5, "x"), (None, None)]
+
+
+def test_두번_적재해도_결과가_같고_값이_보존된다(conn, sample):
+    for _ in range(2):
+        lp.replace_season(conn, SEASON, sample, expected_games=3)
+    assert count(conn) == len(sample)
+    with conn.cursor() as cur:
+        cur.execute("SELECT SUM(plate_x), COUNT(on_1b), SUM(runs_scored) FROM raw_pitches")
+        plate_x, on_1b, runs = cur.fetchone()
+    assert plate_x == pytest.approx(sample.plate_x.sum())
+    assert (on_1b, int(runs)) == (sample.on_1b.notna().sum(), sample.runs_scored.sum())
+
+
+@pytest.mark.parametrize("breakage", ["타석 누락", "중복 행", "경기 누락"])
+def test_잘못된_데이터는_거부하고_이전_데이터를_지킨다(conn, sample, breakage):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    if breakage == "타석 누락":
+        scoring = sample[sample.runs_scored > 0].iloc[0]
+        bad = sample[~((sample.game_pk == scoring.game_pk) & (sample.at_bat_number == scoring.at_bat_number))]
+    elif breakage == "중복 행":
+        bad = pd.concat([sample, sample.tail(1)])
+    else:
+        bad = sample[sample.game_pk != sample.game_pk.iloc[0]]
+    with pytest.raises(Exception):
+        lp.replace_season(conn, SEASON, bad, expected_games=3)
+    assert count(conn) == len(sample)
+
+
+def test_실패도_이력에_남고_다음_실행에서_다시_시도한다(conn, monkeypatch):
+    def broken(season):
+        raise OSError("네트워크 오류")
+    monkeypatch.setattr(lp, "fetch", broken)
+    assert lp.run(conn, SEASON) is False
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, error FROM ingest_runs")
+        assert cur.fetchall() == (("FAILED", "OSError: 네트워크 오류"),)
+    assert not lp.already_loaded(conn, SEASON)
+
+
+def test_라벨은_마지막_타석_기준이고_무승부는_빠진다():
+    pa = pd.DataFrame({"game_pk": ["a", "a", "a", "b", "c"], "at_bat_number": [2, 1, 3, 1, 1],
+                       "inning": 1, "is_bottom": [0, 0, 1, 0, 0], "runs_scored": [2, 1, 4, 0, 2],
+                       "post_diff": [-3, -1, 1, 0, -2]})
+    assert add_label(pa)[["game_pk", "home_win", "runs_rest"]].values.tolist() == [
+        ["a", 1, 3], ["a", 1, 2], ["a", 1, 4], ["c", 0, 2]]
+
+
+def test_모델은_점수차가_커질수록_홈승률이_높다():
+    rng = np.random.default_rng(0)
+    x = pd.DataFrame({f: rng.integers(0, 2, 4000) for f in FEATURES}).assign(
+        inning=rng.integers(1, 10, 4000), outs=rng.integers(0, 3, 4000), score_diff=rng.integers(-5, 6, 4000), runs_rest=rng.integers(0, 3, 4000))
+    y = (x.score_diff + rng.normal(0, 2, 4000) > 0).astype(int)
+    grid = pd.DataFrame([[7, 0, 0, 0, 0, 0, d] for d in range(-5, 6)], columns=FEATURES)
+    for name, model in candidates():
+        p = model.fit(x, y).predict_proba(grid)[:, 1]
+        assert (np.diff(p) >= -1e-9).all(), name
+
+
+def test_마르코프_모델이_경기_종료_규칙을_지킨다():
+    # 모든 상황에서 득점이 0 또는 1 (반반)인 가상의 리그
+    states = pd.DataFrame([(1, h, o, a, b, c, 0, r) for h in (0, 1) for o in range(3) for a in (0, 1)
+                           for b in (0, 1) for c in (0, 1) for r in (0, 1)], columns=[*FEATURES, "runs_rest"])
+    m = MarkovWinProb(max_inning=9).fit(states)
+
+    def p(*x):
+        return m.predict_proba(pd.DataFrame([x], columns=FEATURES))[0, 1]
+    assert p(9, 1, 0, 0, 0, 0, 0) == pytest.approx(0.999)  # 동점 9회말: 0점이면 무승부라 승패가 나면 홈 승
+    assert p(9, 1, 0, 0, 0, 0, -1) == pytest.approx(0.001)  # 1점 뒤진 9회말: 최대 동점
+    assert p(9, 0, 0, 0, 0, 0, 1) == pytest.approx(0.999)  # 1점 앞선 9회초: 동점이 돼도 홈은 지지 않음
+    assert p(1, 0, 0, 0, 0, 0, 0) == pytest.approx(0.5)  # 초/말 득점력이 같으면 반반

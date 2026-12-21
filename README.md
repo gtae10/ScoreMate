@@ -65,17 +65,9 @@ KBO 공식 사이트(koreabaseball.com)가 페이지마다 데이터를 내려�
 
 ### 1. 사전 준비
 - Java 17
-- MySQL 8
+- Docker Desktop (MySQL 8.4 컨테이너용)
 
-### 2. DB 준비
-```sql
-CREATE DATABASE scoremate CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'scoremate'@'%' IDENTIFIED BY '원하는비밀번호';
-GRANT ALL PRIVILEGES ON scoremate.* TO 'scoremate'@'%';
-FLUSH PRIVILEGES;
-```
-
-### 3. 환경변수 설정 (.env)
+### 2. 환경변수 설정 (.env)
 DB 비밀번호, JWT 시크릿 같은 민감정보는 설정 파일에 평문으로 두지 않고 환경변수로 주입합니다.
 `.env.example`을 복사해서 `.env`로 만들고 실제 값을 채워주세요.
 
@@ -87,11 +79,19 @@ cp .env.example .env
 |---|---|
 | `DB_URL` | MySQL 접속 URL (로컬 기본값 예시가 이미 채워져 있음) |
 | `DB_USERNAME` | MySQL 사용자명 |
-| `DB_PASSWORD` | MySQL 비밀번호 (2번에서 만든 값) |
+| `DB_PASSWORD` | MySQL 비밀번호 (직접 정한 값, DB를 처음 띄울 때 적용됨) |
+| `DB_ROOT_PASSWORD` | Docker MySQL root 비밀번호 (직접 정한 값) |
 | `JWT_SECRET` | JWT 서명 시크릿 (최소 32바이트 이상의 무작위 문자열) |
 
 `.env`는 `.gitignore`에 등록되어 있어 커밋되지 않습니다. [spring-dotenv](https://github.com/paulschwarz/spring-dotenv)
 라이브러리가 앱/테스트 실행 시 `.env`를 자동으로 읽어 환경변수로 주입해주므로 별도 실행 설정이 필요 없습니다.
+
+### 3. DB 실행 (Docker)
+```bash
+docker compose up -d --wait
+```
+MySQL이 `127.0.0.1:3307`에 뜨고, `scoremate` DB와 계정은 `.env` 값으로 자동 생성됩니다.
+데이터는 Docker 볼륨에 남습니다.
 
 ### 4. 실행
 ```bash
@@ -99,13 +99,10 @@ cp .env.example .env
 ```
 `http://localhost:8080` 접속.
 
-앱이 시작되면 자동으로:
-- 이전에 잘못 쌓인 중복 경기 데이터 정리
-- 오늘 경기 일정 채우기
-- (선택) `application.yml`에 `app.startup-sync.enabled: true`를 추가하면 시즌 전체 데이터까지 자동 백필
-
-이후 새벽 시간대에 순위표/선수 기록/로스터가 자동으로 갱신되고, 진행중인 경기는 30초 주기로
-실시간에 가깝게 업데이트됩니다.
+**KBO 크롤러는 기본으로 꺼져 있습니다.** KBO 사이트의 robots.txt가 사전 승인 없는 자동 수집을
+금지하기 때문입니다(2026-12-20 확인). KBO의 승인을 받은 경우에만 환경변수
+`APP_CRAWLER_ENABLED=true`로 켜세요. 과거 경기 데이터는 공개 데이터셋을 씁니다
+([pipeline/README.md](pipeline/README.md)).
 
 ## API
 

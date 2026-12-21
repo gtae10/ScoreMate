@@ -40,3 +40,10 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### 데이터 파이프라인 (Python) ###
+pipeline/.venv/
+pipeline/data/
+pipeline/artifacts/*.joblib
+__pycache__/
+.pytest_cache/

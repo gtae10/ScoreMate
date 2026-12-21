@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 같은 흐름(KboCrawler -> MatchService)을 검증했으므로 여기서는 새로 추가된
  * syncStandings / syncPlayerRecords 두 개만 확인한다.
  */
-@SpringBootTest
+@SpringBootTest(properties = "app.crawler.enabled=true")
 @Tag("manual")
 class KboSchedulerTest {
 
