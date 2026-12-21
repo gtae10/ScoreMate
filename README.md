@@ -93,7 +93,15 @@ docker compose up -d --wait
 MySQL이 `127.0.0.1:3307`에 뜨고, `scoremate` DB와 계정은 `.env` 값으로 자동 생성됩니다.
 데이터는 Docker 볼륨에 남습니다.
 
-### 4. 실행
+### 4. DB 스키마 적용
+스키마는 Flyway 마이그레이션(`src/main/resources/db/migration`)으로 관리합니다. 앱을 실행하면 자동으로
+적용되고, 서버 없이 적용만 하고 끝내려면:
+```bash
+./gradlew bootRun --args='--spring.main.web-application-type=none'
+```
+설계 근거는 [docs/schema-design.md](docs/schema-design.md)에 있습니다.
+
+### 5. 실행
 ```bash
 ./gradlew bootRun
 ```

@@ -16,7 +16,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from db import HERE, connect, create_tables
+from db import HERE, connect, require_tables
 
 # 데이터셋은 수시로 다시 만들어지므로 버전과 해시를 고정한다.
 REVISION = "e2cd82b064902a4d42de128de6bf9043e62c6d80"
@@ -28,6 +28,7 @@ SHA256 = {
     2026: "ca2efc272878aa39310961861bed9ec18e93b003815c113558b5bc488af83193",
 }
 GAMES_PER_SEASON = 720
+JOB = "load_raw"
 BATCH = 2000
 
 
@@ -109,16 +110,16 @@ def replace_season(conn, season, df, expected_games=GAMES_PER_SEASON):
 
 def record(conn, season, status, started, rows=None, error=None):
     with conn.cursor() as cur:
-        cur.execute("INSERT INTO ingest_runs (season, revision, file_sha256, status, row_count, error, "
-                    "started_at, finished_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                    (season, REVISION, SHA256[season], status, rows, error, started, datetime.now()))
+        cur.execute("INSERT INTO ingest_runs (job, season, revision, file_sha256, status, row_count, error, "
+                    "started_at, finished_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (JOB, season, REVISION, SHA256[season], status, rows, error, started, datetime.now()))
     conn.commit()
 
 
 def already_loaded(conn, season):
     with conn.cursor() as cur:
-        cur.execute("SELECT file_sha256 FROM ingest_runs WHERE season = %s AND status = 'SUCCESS' "
-                    "ORDER BY id DESC LIMIT 1", (season,))
+        cur.execute("SELECT file_sha256 FROM ingest_runs WHERE job = %s AND season = %s AND status = 'SUCCESS' "
+                    "ORDER BY id DESC LIMIT 1", (JOB, season))
         row = cur.fetchone()
         return row is not None and row[0] == SHA256[season]
 
@@ -148,6 +149,6 @@ if __name__ == "__main__":
     if unknown:
         parser.error(f"지원하지 않는 시즌: {sorted(unknown)}")
     conn = connect()
-    create_tables(conn)
+    require_tables(conn, "raw_pitches", "ingest_runs")
     results = [run(conn, s, args.force) for s in args.seasons or SHA256]
     sys.exit(0 if all(results) else 1)

@@ -1,22 +1,24 @@
 # KBO 투구 데이터 파이프라인
 
-공개 데이터셋을 MySQL에 적재하고, 경기 상황별 홈팀 승리 확률 모델을 학습합니다.
+공개 데이터셋을 MySQL에 적재해 정규화하고, 경기 상황별 홈팀 승리 확률 모델을 학습합니다.
+테이블 설계 근거는 [../docs/schema-design.md](../docs/schema-design.md)에 있습니다.
 
 ## 실행
 
-루트 README대로 `.env`를 만들고 DB를 띄운 뒤, 이 폴더에서 실행합니다. (Windows, Python 3.13)
+루트 README대로 `.env`를 만들고 DB를 띄워 스키마를 적용한 뒤, 이 폴더에서 실행합니다. (Windows, Python 3.13)
 
 ```bash
 py -3.13 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
-.venv/Scripts/python load_pitches.py     # 다운로드 + 적재 (약 70MB, 88만 행)
+.venv/Scripts/python load_pitches.py     # 다운로드 + 원본 적재 (약 70MB, 88만 행, 1분)
+.venv/Scripts/python build_core.py       # 원본 -> 핵심 테이블 변환 + 검증 (3분)
 .venv/Scripts/python train_win_prob.py   # 학습 + 평가
-.venv/Scripts/python -m pytest           # 테스트 (DB가 떠 있어야 함)
+.venv/Scripts/python -m pytest           # 테스트 (DB가 떠 있어야 함, 임시 DB를 만들고 지움)
 ```
 
 시즌별로 나눠 동시에 돌릴 수 있습니다: `load_pitches.py 2023`, `load_pitches.py 2024` ...
 
-## 적재 (`raw_pitches`)
+## 1. 원본 적재 (`raw_pitches`)
 
 | 시즌 | 경기 | 투구 행 |
 |---|---|---|
@@ -31,9 +33,21 @@ py -3.13 -m venv .venv
 - **이력**: 성공과 실패를 `ingest_runs`에 남깁니다.
 - **재현성**: 데이터셋 버전과 파일 SHA-256을 고정했습니다.
 
-## 승리 확률 모델
+## 2. 핵심 테이블 변환 (`build_core.py`)
 
-타석 시작 시점의 이닝, 초/말, 아웃, 주자, 점수 차로 홈팀 승리 확률을 예측합니다.
+| 테이블 | 행 |
+|---|---|
+| `games` | 2,880 |
+| `plate_appearances` | 226,819 |
+| `pitches` | 882,451 (투구 없는 고의4구 386개 제외) |
+| `people` | 990 |
+
+시즌 단위 한 트랜잭션에서 다시 만들고, 원본과 대조해 통과해야 커밋합니다. 경기 id는 다시 실행해도 유지됩니다.
+검증 항목: 경기·타석·투구 수, 주자 수, 구단 코드, 득점 합계, 선수별 타수·안타·홈런·볼넷·삼진.
+
+## 3. 승리 확률 모델
+
+`plate_appearances`의 타석 시작 시점 이닝, 초/말, 아웃, 주자, 점수 차로 홈팀 승리 확률을 예측합니다.
 2024·2025 시즌 검증으로 모델을 고르고, 2023~2025로 다시 학습해 2026 시즌으로 평가했습니다.
 
 | 2026 평가 (703경기, 55,271타석) | log loss | Brier | AUC | 정확도 |

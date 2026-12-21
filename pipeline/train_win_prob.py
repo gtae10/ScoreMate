@@ -16,26 +16,23 @@ from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 from db import HERE, connect
 from win_prob_model import FEATURES, candidates
 
-# 타석의 첫 행 = 타석 시작 시점의 상황. 고의4구는 0구, 첫 투구 기록이 없는 타석은 2구부터 시작한다.
 QUERY = """
-SELECT p.game_pk, YEAR(game_date) season, p.at_bat_number, inning,
-       inning_topbot = 'bot' is_bottom, outs_when_up outs,
-       on_1b IS NOT NULL on1, on_2b IS NOT NULL on2, on_3b IS NOT NULL on3,
-       home_score - away_score score_diff, post_home_score - post_away_score post_diff, runs_scored
-FROM raw_pitches p
-JOIN (SELECT game_pk, at_bat_number, MIN(pitch_number) pitch_number
-      FROM raw_pitches GROUP BY game_pk, at_bat_number) first USING (game_pk, at_bat_number, pitch_number)
+SELECT g.source_game_id game_pk, g.season, pa.pa_no at_bat_number, pa.inning, pa.is_bottom,
+       pa.outs_before outs, pa.runner_1b_id IS NOT NULL on1, pa.runner_2b_id IS NOT NULL on2,
+       pa.runner_3b_id IS NOT NULL on3, pa.home_score_before - pa.away_score_before score_diff,
+       pa.runs_scored, g.home_score - g.away_score final_diff
+FROM plate_appearances pa JOIN games g ON g.id = pa.game_id
+WHERE g.league = 'KBO'
 """
 
 
 def add_label(pa):
-    """경기의 마지막 타석이 끝난 뒤 점수로 홈 승리 라벨을 붙이고 무승부를 뺀다."""
+    """최종 점수로 홈 승리 라벨을 붙이고 무승부를 뺀다."""
     pa = pa.sort_values(["game_pk", "at_bat_number"])
-    final = pa.groupby("game_pk")["post_diff"].transform("last")
     # 이 타석부터 이닝이 끝날 때까지 공격팀이 낸 점수
     half = pa.iloc[::-1].groupby(["game_pk", "inning", "is_bottom"])["runs_scored"]
-    pa = pa.assign(home_win=(final > 0).astype(int), runs_rest=half.cumsum())
-    return pa[final != 0].reset_index(drop=True)
+    pa = pa.assign(home_win=(pa.final_diff > 0).astype(int), runs_rest=half.cumsum())
+    return pa[pa.final_diff != 0].reset_index(drop=True)
 
 
 def scores(y, p):

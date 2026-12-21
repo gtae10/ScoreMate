@@ -3,8 +3,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import build_core
 import load_pitches as lp
-from db import connect, create_tables, load_env, parse_jdbc_url
+from db import apply_migrations, connect, load_env, parse_jdbc_url
 from train_win_prob import add_label
 from win_prob_model import FEATURES, MarkovWinProb, candidates
 
@@ -25,7 +26,7 @@ def conn():
         cur.execute("DROP DATABASE IF EXISTS scoremate_test")
         cur.execute("CREATE DATABASE scoremate_test")
     c = connect(**root, database="scoremate_test")
-    create_tables(c)
+    apply_migrations(c)
     yield c
     c.close()
     with admin.cursor() as cur:
@@ -81,7 +82,7 @@ def test_실패도_이력에_남고_다음_실행에서_다시_시도한다(conn
     monkeypatch.setattr(lp, "fetch", broken)
     assert lp.run(conn, SEASON) is False
     with conn.cursor() as cur:
-        cur.execute("SELECT status, error FROM ingest_runs")
+        cur.execute("SELECT status, error FROM ingest_runs WHERE job = 'load_raw'")
         assert cur.fetchall() == (("FAILED", "OSError: 네트워크 오류"),)
     assert not lp.already_loaded(conn, SEASON)
 
@@ -89,7 +90,7 @@ def test_실패도_이력에_남고_다음_실행에서_다시_시도한다(conn
 def test_라벨은_마지막_타석_기준이고_무승부는_빠진다():
     pa = pd.DataFrame({"game_pk": ["a", "a", "a", "b", "c"], "at_bat_number": [2, 1, 3, 1, 1],
                        "inning": 1, "is_bottom": [0, 0, 1, 0, 0], "runs_scored": [2, 1, 4, 0, 2],
-                       "post_diff": [-3, -1, 1, 0, -2]})
+                       "final_diff": [1, 1, 1, 0, -2]})
     assert add_label(pa)[["game_pk", "home_win", "runs_rest"]].values.tolist() == [
         ["a", 1, 3], ["a", 1, 2], ["a", 1, 4], ["c", 0, 2]]
 
@@ -117,3 +118,36 @@ def test_마르코프_모델이_경기_종료_규칙을_지킨다():
     assert p(9, 1, 0, 0, 0, 0, -1) == pytest.approx(0.001)  # 1점 뒤진 9회말: 최대 동점
     assert p(9, 0, 0, 0, 0, 0, 1) == pytest.approx(0.999)  # 1점 앞선 9회초: 동점이 돼도 홈은 지지 않음
     assert p(1, 0, 0, 0, 0, 0, 0) == pytest.approx(0.5)  # 초/말 득점력이 같으면 반반
+
+
+def query(conn, sql):
+    with conn.cursor() as cur:
+        cur.execute(sql)
+        return cur.fetchall()
+
+
+def test_핵심_테이블_변환은_원본과_맞고_다시_해도_경기_id가_같다(conn, sample):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    ids = query(conn, "SELECT id, source_game_id FROM games ORDER BY id")
+    assert build_core.run(SEASON, conn)
+    assert query(conn, "SELECT id, source_game_id FROM games ORDER BY id") == ids
+    assert count(conn, "games") == 3
+    assert count(conn, "plate_appearances") == sample.groupby(["game_pk", "at_bat_number"]).ngroups
+    assert count(conn, "pitches") == (sample.pitch_number > 0).sum()
+    # 동명이인이 있어도 선수 코드 기준으로 하나씩
+    assert count(conn, "people") == len(set(sample.batter) | set(sample.pitcher)
+                                         | set(sample.filter(like="on_").stack().dropna()))
+
+
+def test_변환_검증에_실패하면_롤백하고_실패를_기록한다(conn, sample):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    # 모르는 구단 코드가 들어오면 경기가 빠지므로 경기 수 검증이 실패해야 한다
+    broken = sample.assign(home_team=sample.home_team.where(sample.game_pk != sample.game_pk.iloc[0], "XX"))
+    lp.replace_season(conn, SEASON, broken, expected_games=3)
+    assert not build_core.run(SEASON, conn)
+    assert count(conn, "games") == 3
+    assert query(conn, "SELECT status FROM ingest_runs WHERE job = 'build_core' ORDER BY id DESC LIMIT 1") == (("FAILED",),)
