@@ -112,6 +112,26 @@ MySQL이 `127.0.0.1:3307`에 뜨고, `scoremate` DB와 계정은 `.env` 값으�
 `APP_CRAWLER_ENABLED=true`로 켜세요. 과거 경기 데이터는 공개 데이터셋을 씁니다
 ([pipeline/README.md](pipeline/README.md)).
 
+### 6. DB 백업과 다른 PC로 옮기기
+
+Docker 볼륨의 데이터는 이 PC에만 있습니다. 다른 PC에서는 두 가지로 데이터를 맞춥니다.
+
+- **데이터셋에서 온 데이터**(경기 기록, 타석, 투구): `pipeline/`의 적재·변환을 다시 실행하면 똑같이 만들어집니다.
+- **다시 만들 수 없는 앱 데이터**(순위표, 회원, 예측, 모임): 백업 파일로 옮깁니다.
+
+```bash
+python scripts/db_backup.py backup          # 앱 데이터만 (약 0.1MB)
+python scripts/db_backup.py backup --all    # DB 전체 (약 100MB, 백업 약 1분, 복원 약 2분 30초)
+python scripts/db_backup.py restore backups/<파일>.sql.gz [--database 이름] [--yes]
+```
+
+- 백업 파일은 `backups/`에 저장되며, 이 폴더는 git에 올라가지 않습니다. 회원 정보가 들어갈 수 있으니 공개 저장소에 올리지 말고 USB나 개인 클라우드 드라이브로 옮기세요.
+- 앱 데이터 복원 순서 (다른 PC): `docker compose up -d` → 스키마 적용(4번) → `restore` → `pipeline`의 `load_pitches.py`, `build_core.py`
+- 안전장치:
+  - 앱 데이터는 비어 있는 DB에만 복원합니다.
+  - 전체 복원은 기존 DB를 지우므로 `--yes`가 있어야 합니다.
+  - 복원한 뒤 테이블별 행 수가 백업할 때와 같은지 확인합니다.
+
 ## API
 
 REST API도 `/api/**` 경로로 별도 제공합니다 (프론트를 다른 방식으로 붙이고 싶을 때 사용 가능).

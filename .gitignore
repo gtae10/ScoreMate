@@ -47,3 +47,6 @@ pipeline/data/
 pipeline/artifacts/*.joblib
 __pycache__/
 .pytest_cache/
+
+# DB 백업 (회원 정보가 들어갈 수 있음)
+backups/
