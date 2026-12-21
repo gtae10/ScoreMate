@@ -1,0 +1,37 @@
+{
+ "투수 시즌 구종 분포": {
+  "ms": 15.99,
+  "rows_read": 7634,
+  "result": "3acd3b2036f0cf62",
+  "result_rows": 7,
+  "plan": "-> Sort: n DESC, p.pitch_type\n    -> Stream results  (cost=2608 rows=10)\n        -> Group aggregate: avg(p.release_speed_kmh), count(0), sum(r.is_swing), sum((p.result_code in ('S','W')))  (cost=2608 rows=10)\n            -> Nested loop left join  (cost=2491 rows=1163)\n                -> Nested loop inner join  (cost=2084 rows=1163)\n                    -> Covering index lookup on p using idx_pitch_pitcher_mix (pitcher_id=463)  (cost=470 rows=4613)\n                    -> Filter: (g.season = 2025)  (cost=0.25 rows=0.252)\n                        -> Single-row index lookup on g using PRIMARY (id=p.game_id)  (cost=0.25 rows=1)\n                -> Single-row index lookup on r using PRIMARY (code=p.result_code)  (cost=0.25 rows=1)\n"
+ },
+ "타자-투수 상대 전적": {
+  "ms": 2.54,
+  "rows_read": 78,
+  "result": "a1be7c9c5edc8825",
+  "result_rows": 1,
+  "plan": "-> Aggregate: count(0), sum(e.is_at_bat), sum(e.is_hit), sum((e.`code` = 'home_run')), sum((e.`code` = 'walk')), sum((e.`code` = 'strikeout'))  (cost=11.6 rows=1)\n    -> Nested loop inner join  (cost=8.93 rows=26.8)\n        -> Table scan on e  (cost=1.75 rows=15)\n        -> Covering index lookup on pa using idx_pa_batter_pitcher (batter_id=599, pitcher_id=642, event_code=e.`code`)  (cost=0.312 rows=1.78)\n"
+ },
+ "타자 시즌별 기록": {
+  "ms": 21.48,
+  "rows_read": 6819,
+  "result": "579d68ab7f64542d",
+  "result_rows": 4,
+  "plan": "-> Sort: g.season\n    -> Table scan on <temporary>\n        -> Aggregate using temporary table\n            -> Nested loop inner join  (cost=1673 rows=2079)\n                -> Nested loop inner join  (cost=945 rows=2079)\n                    -> Filter: (pa.event_code is not null)  (cost=218 rows=2079)\n                        -> Covering index lookup on pa using idx_pa_batter_pitcher (batter_id=599)  (cost=218 rows=2079)\n                    -> Single-row index lookup on e using PRIMARY (code=pa.event_code)  (cost=0.25 rows=1)\n                -> Single-row index lookup on g using PRIMARY (id=pa.game_id)  (cost=0.25 rows=1)\n"
+ },
+ "풀카운트 구종별 결과 (리그 시즌)": {
+  "ms": 162.44,
+  "rows_read": 229381,
+  "result": "95b71523a9716c9b",
+  "result_rows": 8,
+  "plan": "-> Sort: n DESC, p.pitch_type\n    -> Table scan on <temporary>\n        -> Aggregate using temporary table\n            -> Nested loop inner join  (cost=7345 rows=662)\n                -> Covering index lookup on g using idx_games_season (season=2025)  (cost=72.5 rows=720)\n                -> Filter: ((p.strikes = 2) and (p.balls = 3))  (cost=0.9 rows=0.92)\n                    -> Index lookup on p using PRIMARY (game_id=g.id)  (cost=0.9 rows=92)\n"
+ },
+ "날짜별 경기 목록 (앱 대시보드)": {
+  "ms": 2.21,
+  "rows_read": 15,
+  "result": "8cbc76311b93550a",
+  "result_rows": 5,
+  "plan": "-> Nested loop inner join  (cost=5.25 rows=5)\n    -> Nested loop inner join  (cost=3.5 rows=5)\n        -> Sort: g.start_time, g.doubleheader_no, g.id  (cost=1.75 rows=5)\n            -> Index lookup on g using uk_games_natural (league='KBO', game_date=DATE'2025-08-05')  (cost=1.75 rows=5)\n        -> Single-row index lookup on h using PRIMARY (id=g.home_team_id)  (cost=0.27 rows=1)\n    -> Single-row index lookup on a using PRIMARY (id=g.away_team_id)  (cost=0.27 rows=1)\n"
+ }
+}

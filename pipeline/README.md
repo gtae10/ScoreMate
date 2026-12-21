@@ -11,7 +11,8 @@
 py -3.13 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 .venv/Scripts/python load_pitches.py     # 다운로드 + 원본 적재 (약 70MB, 88만 행, 1분)
-.venv/Scripts/python build_core.py       # 원본 -> 핵심 테이블 변환 + 검증 (3분)
+.venv/Scripts/python build_core.py       # 원본 -> 핵심 테이블 변환 + 검증 (약 2분, --profile: 단계별 시간)
+.venv/Scripts/python bench_queries.py v4 # 조회 쿼리 성능 측정 (docs/query-tuning.md)
 .venv/Scripts/python train_win_prob.py   # 학습 + 평가
 .venv/Scripts/python -m pytest           # 테스트 (DB가 떠 있어야 함, 임시 DB를 만들고 지움)
 ```

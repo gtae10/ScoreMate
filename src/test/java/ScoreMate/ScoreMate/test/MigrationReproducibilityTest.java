@@ -83,7 +83,7 @@ class MigrationReproducibilityTest {
     void 빈_DB에서_모든_마이그레이션이_적용되고_엔티티와_맞는다() {
         // 컨텍스트가 떴다는 것 자체가 Hibernate validate 통과를 뜻한다.
         assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion())
-                .containsExactly("1", "2", "3");
+                .containsExactly("1", "2", "3", "4");
         assertThat(flyway.info().pending()).isEmpty();
 
         List<String> tables = jdbc.queryForList(
@@ -92,5 +92,12 @@ class MigrationReproducibilityTest {
                 .doesNotContain("matches");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM teams WHERE code IS NOT NULL", Integer.class))
                 .isEqualTo(10);
+
+        // V4: 복합 인덱스가 외래 키용 단일 인덱스를 대신한다 (인덱스 수가 늘지 않아야 한다)
+        List<String> indexes = jdbc.queryForList(
+                "SELECT DISTINCT index_name FROM information_schema.statistics "
+                        + "WHERE table_schema = ? AND table_name IN ('pitches', 'plate_appearances')", String.class, DB);
+        assertThat(indexes).contains("idx_pa_batter_pitcher", "idx_pitch_pitcher_mix")
+                .doesNotContain("fk_pa_batter", "fk_pitch_pitcher");
     }
 }

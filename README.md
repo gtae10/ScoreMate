@@ -99,7 +99,7 @@ MySQL이 `127.0.0.1:3307`에 뜨고, `scoremate` DB와 계정은 `.env` 값으�
 ```bash
 ./gradlew bootRun --args='--spring.main.web-application-type=none'
 ```
-설계 근거는 [docs/schema-design.md](docs/schema-design.md)에 있습니다.
+설계 근거는 [docs/schema-design.md](docs/schema-design.md)에, 쿼리 튜닝과 인덱스 설계는 [docs/query-tuning.md](docs/query-tuning.md)에 있습니다.
 
 ### 5. 실행
 ```bash

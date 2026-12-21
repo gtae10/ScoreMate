@@ -9,12 +9,16 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD:?.env에 DB_PASSWORD를 설정하세요}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?.env에 DB_ROOT_PASSWORD를 설정하세요}
       TZ: Asia/Seoul
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # 메모리 설정 근거는 docs/query-tuning.md (변환 배치). 기본값(버퍼 풀 128MB, 리두 로그 100MB)은
+    # 시즌 하나(투구 22만 행)를 한 트랜잭션으로 바꾸는 적재에 비해 작아 디스크 쓰기가 몰렸다.
+    command: >-
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+      --innodb-buffer-pool-size=512M --innodb-redo-log-capacity=512M --temptable-max-ram=128M
     ports:
       - "127.0.0.1:3307:3306" # PC에 설치된 MySQL(3306)과 충돌 방지
     volumes:
       - mysql-data:/var/lib/mysql
-    mem_limit: 1g
+    mem_limit: 1536m # 버퍼 풀 512MB + 연결·임시 테이블 여유
     healthcheck:
       test: ["CMD-SHELL", "mysql -h127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD -e 'SELECT 1' scoremate"]
       interval: 5s

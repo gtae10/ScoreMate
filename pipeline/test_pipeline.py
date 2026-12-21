@@ -151,3 +151,30 @@ def test_변환_검증에_실패하면_롤백하고_실패를_기록한다(conn,
     assert not build_core.run(SEASON, conn)
     assert count(conn, "games") == 3
     assert query(conn, "SELECT status FROM ingest_runs WHERE job = 'build_core' ORDER BY id DESC LIMIT 1") == (("FAILED",),)
+
+
+def test_조회_인덱스를_써도_안_써도_결과가_같다(conn, sample):
+    import bench_queries as bq
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    (pitcher,), = query(conn, "SELECT pitcher_id FROM pitches GROUP BY pitcher_id ORDER BY COUNT(*) DESC, 1 LIMIT 1")
+    (batter, vs), = query(conn, "SELECT batter_id, pitcher_id FROM plate_appearances GROUP BY 1, 2 "
+                                "ORDER BY COUNT(*) DESC, 1, 2 LIMIT 1")
+    (day,), = query(conn, "SELECT MIN(game_date) FROM games")
+    params = dict(pitcher=pitcher, batter=batter, season=SEASON, date=day)
+    with conn.cursor() as cur:
+        for name, (sql, _) in bq.QUERIES.items():
+            if name.startswith("타자-투수"):
+                p = dict(batter=batter, pitcher=vs)
+            else:
+                p = params
+            # 작은 테스트 데이터에서는 옵티마이저가 인덱스를 안 쓸 수 있어서 두 계획을 모두 강제한다.
+            forced = sql
+            for table, index in bq.V4_INDEXES.items():
+                forced = forced.replace(table, f"{table} FORCE INDEX ({index})")
+            cur.execute(forced, p)
+            with_index = cur.fetchall()
+            cur.execute(bq.without_v4(sql), p)
+            assert cur.fetchall() == with_index, name
+            assert with_index, f"{name}: 비교할 결과가 비어 있음"
