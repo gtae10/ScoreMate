@@ -13,7 +13,7 @@
 <div class="header-stack">
   <div class="topbar">
     <a class="logo" th:href="@{/}">
-      <div class="logo-mark">SM</div>
+      <div class="logo-mark">KD</div>
       KBO Data Lab
     </a>
 
@@ -155,6 +155,43 @@
     <div class="no-line-score" th:if="${!hasLineScore}">
       아직 이닝별 점수판 데이터가 없어요.
     </div>
+
+    <section class="wp-panel" th:if="${winProb != null}" aria-labelledby="wp-title">
+      <div class="wp-head">
+        <h3 class="panel-title" id="wp-title">승리 확률</h3>
+        <div class="wp-pregame" th:if="${winProb.pregameHomePct != null}">
+          경기 전 예측 <strong th:text="|${match.homeTeam} ${winProb.pregameHomePct}%|">홈 54%</strong>
+        </div>
+      </div>
+      <svg class="wp-chart" role="img"
+           th:attr="viewBox=|0 0 ${winProb.width} ${winProb.height}|,
+                    aria-label=|${match.homeTeam} 승리 확률 변화. 결정적 장면 ${winProb.key.inning} ${winProb.key.batter} ${winProb.key.event}, ${winProb.key.fromPct}%에서 ${winProb.key.toPct}%로.|">
+        <defs>
+          <clipPath id="wp-above"><rect x="0" y="0" th:attr="width=${winProb.width},height=${winProb.midY}"/></clipPath>
+          <clipPath id="wp-below"><rect x="0" th:attr="y=${winProb.midY},width=${winProb.width},height=${winProb.height}"/></clipPath>
+        </defs>
+        <g class="wp-grid">
+          <line x1="0" th:attr="x2=${winProb.width},y1=${winProb.topY},y2=${winProb.topY}"/>
+          <line x1="0" th:attr="x2=${winProb.width},y1=${winProb.bottomY},y2=${winProb.bottomY}"/>
+          <line class="wp-inning" th:each="t : ${winProb.ticks}" th:attr="x1=${t.x},x2=${t.x},y1=${winProb.topY},y2=${winProb.bottomY}"/>
+        </g>
+        <path class="wp-fill" clip-path="url(#wp-above)" th:attr="d=${winProb.areaPath}" th:style="|fill:${homeColor}|"/>
+        <path class="wp-fill" clip-path="url(#wp-below)" th:attr="d=${winProb.areaPath}" th:style="|fill:${awayColor}|"/>
+        <line class="wp-mid" x1="0" th:attr="x2=${winProb.width},y1=${winProb.midY},y2=${winProb.midY}"/>
+        <path class="wp-line" th:attr="d=${winProb.linePath}"/>
+        <circle class="wp-key-dot" r="5" th:attr="cx=${winProb.key.x},cy=${winProb.key.y}"/>
+        <text class="wp-label" x="6" th:attr="y=${winProb.labels.homeY}" th:text="|${match.homeTeam} (홈) 100%|">홈 100%</text>
+        <text class="wp-label" x="6" th:attr="y=${winProb.labels.awayY}" th:text="|${match.awayTeam} (원정) 100%|">원정 100%</text>
+        <text class="wp-label wp-mid-label" th:attr="x=${winProb.labels.rightX},y=${winProb.labels.midY}">50%</text>
+        <text class="wp-tick" th:each="t : ${winProb.ticks}" th:attr="x=${t.labelX},y=${winProb.labels.tickY}" th:text="${t.inning}">1</text>
+      </svg>
+      <p class="wp-key">
+        <span class="wp-key-tag">결정적 장면</span>
+        <span th:text="|${winProb.key.inning} ${winProb.key.batter} · ${winProb.key.event}|">7회말 타자 · 홈런</span>
+        <span class="wp-key-delta" th:text="|${match.homeTeam} 승리 확률 ${winProb.key.fromPct}% → ${winProb.key.toPct}%|">38% → 71%</span>
+      </p>
+      <p class="wp-note">모델이 추정한 값이며 공식 기록이 아닙니다. 경기 상황(이닝·점수 차·아웃·주자)만 보고 두 팀 전력은 같다고 봅니다. 아래쪽 숫자는 이닝입니다.<span th:if="${match.matchDate.year < 2026}"> 이 경기의 시즌은 모델 학습에 쓰였으므로 실제보다 잘 맞아 보일 수 있습니다.</span></p>
+    </section>
   </div>
 </main>
 

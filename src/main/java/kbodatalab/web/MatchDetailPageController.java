@@ -1,6 +1,7 @@
 package kbodatalab.web;
 
 import kbodatalab.domain.match.MatchService;
+import kbodatalab.domain.prediction.WinProbabilityService;
 import kbodatalab.dto.response.LiveBoxResponse;
 import kbodatalab.dto.response.MatchResponse;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import java.util.List;
 public class MatchDetailPageController {
 
     private final MatchService matchService;
+    private final WinProbabilityService winProbabilityService;
 
     @GetMapping("/matches/{id}")
     public String detail(@PathVariable Long id, Model model) {
@@ -73,6 +75,8 @@ public class MatchDetailPageController {
         // 라이브박스(다이아몬드 그래픽)는 LIVE일 때만 폴링하지만, 최초 진입 시 깜빡임 없이
         // 서버 렌더링 값으로 바로 채워둔다 (마지막 상태가 있으면 종료 후에도 그대로 표시됨).
         model.addAttribute("liveBox", matchService.getLiveBox(id));
+        // 모델 예측(경기 전 Elo, 타석별 승리 확률)이 저장된 경기만 차트를 보여 준다.
+        model.addAttribute("winProb", winProbabilityService.chartFor(id).orElse(null));
 
         return "match-detail";
     }

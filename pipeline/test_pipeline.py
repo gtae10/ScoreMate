@@ -1,4 +1,6 @@
 """pytest. DB 테스트는 별도의 kbodatalab_test DB를 만들어 쓰고 지운다 (.env의 root 비밀번호 사용)."""
+from decimal import Decimal
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -328,3 +330,69 @@ def test_타석_결과_없이_투구만_한_투수도_투구_수가_남는다(co
     assert build_all(conn, swapped)
     assert query(conn, "SELECT s.bf, s.pitches FROM season_pitching s JOIN people p ON p.id = s.pitcher_id "
                        "WHERE p.source_id = 'RELIEF1'") == ((0, 1),)
+
+
+# ---- 예측 (경기 전 Elo, 경기 중 타석별) ----
+import predictions as pr
+
+
+def games_frame(rows):
+    """(날짜, 홈, 원정, 홈 점수, 원정 점수) → elo 입력 형식."""
+    return pd.DataFrame([dict(id=i + 1, season=int(d[:4]), game_date=pd.Timestamp(d).date(), home_team_id=h,
+                              away_team_id=a, home_score=hs, away_score=as_)
+                         for i, (d, h, a, hs, as_) in enumerate(rows)])
+
+
+def test_elo는_그날_이전_결과만_쓴다():
+    rows = [("2025-04-01", 1, 2, 5, 0), ("2025-04-02", 1, 2, 3, 1), ("2025-04-02", 2, 1, 2, 1),
+            ("2025-04-03", 1, 2, 1, 0)]
+    base = pr.elo(games_frame(rows), k=10, home_adv=0, carry=1)
+    flipped = rows.copy()
+    flipped[1] = ("2025-04-02", 1, 2, 0, 9)  # 4/2 첫 경기 결과를 뒤집는다
+    other = pr.elo(games_frame(flipped), k=10, home_adv=0, carry=1)
+    # 같은 날(더블헤더 포함)과 그 이전 예측은 그대로, 다음 날부터만 달라진다
+    assert other.home_win_prob[:3].tolist() == base.home_win_prob[:3].tolist()
+    assert other.home_win_prob[3] < base.home_win_prob[3]
+    assert base.home_win_prob[0] == pytest.approx(0.5)
+
+
+def test_elo_홈_이점과_시즌_사이_평균_회귀():
+    g = pr.elo(games_frame([("2024-09-01", 1, 2, 9, 0), ("2025-04-01", 1, 2, 1, 0)]), k=40, home_adv=35, carry=0.5)
+    assert g.home_win_prob[0] == pytest.approx(1 / (1 + 10 ** (-35 / 400)))
+    after = 1500 + 40 * (1 - g.home_win_prob[0])          # 첫 경기 뒤 홈팀 점수
+    assert g.home_rating[1] == pytest.approx(1500 + 0.5 * (after - 1500))  # 새 시즌에 절반만 남는다
+    assert g.home_rating[1] + g.away_rating[1] == pytest.approx(3000)       # 점수 총합은 보존
+
+
+def test_시즌_승률_기준은_시즌마다_새로_센다():
+    rows = [("2024-09-01", 1, 2, 9, 0)] * 5 + [("2025-04-01", 1, 2, 1, 0)]
+    p = pr.season_record_baseline(games_frame(rows), home_rate=0.5)
+    assert p[0] == pytest.approx(0.5) and p[5] == pytest.approx(0.5)
+
+
+class ConstantModel:
+    """타석 수만큼 같은 확률을 내는 가짜 모델 (경기 중 예측 저장 테스트용)."""
+    def predict_proba(self, x):
+        return np.column_stack([np.full(len(x), 0.4), np.full(len(x), 0.6)])
+
+
+def test_예측_저장은_다시_해도_같고_모델_버전별로_남는다(conn, sample, tmp_path):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    params = dict(k=4, home_adv=10, carry=0.67)
+    for _ in range(2):
+        pr.run_pregame(conn, params=params)
+    assert query(conn, "SELECT COUNT(*) FROM model_versions WHERE name = 'elo'") == ((1,),)
+    assert query(conn, "SELECT COUNT(*) FROM game_predictions") == ((3,),)
+    pr.run_pregame(conn, params={**params, "k": 6})  # 다른 설정은 다른 버전으로 따로 남는다
+    assert query(conn, "SELECT COUNT(*) FROM game_predictions") == ((6,),)
+
+    artifact = tmp_path / "win_prob.joblib"
+    import joblib
+    joblib.dump({"model": ConstantModel(), "features": FEATURES}, artifact)
+    for _ in range(2):
+        pr.run_ingame(conn, artifact)
+    n_pa = sample.groupby(["game_pk", "at_bat_number"]).ngroups
+    assert query(conn, "SELECT COUNT(*), MIN(home_win_prob), MAX(home_win_prob) FROM pa_win_probs") == \
+        ((n_pa, Decimal("0.6000"), Decimal("0.6000")),)
