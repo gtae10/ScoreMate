@@ -20,7 +20,6 @@ body{
   color: var(--text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
-  padding-bottom: 84px;
 }
 
 a{ color: inherit; text-decoration:none; }
@@ -573,37 +572,6 @@ main{
 .player-header h1{ font-size: 22px; margin:0; }
 .player-header .meta{ font-size:13px; color: var(--text-faint); margin-top:4px; }
 
-/* ---------- bottom sport nav ---------- */
-.sport-nav{
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
-  z-index: 60;
-  background: var(--bg-elevated);
-  border-top: 1px solid var(--border);
-}
-.sport-nav-inner{
-  max-width: 1120px;
-  margin: 0 auto;
-  display:flex;
-  justify-content:center;
-  gap: 8px;
-  padding: 10px 24px;
-}
-.sport-tab{
-  display:flex;
-  flex-direction: column;
-  align-items:center;
-  gap: 4px;
-  padding: 6px 22px;
-  border-radius: 12px;
-  color: var(--text-faint);
-  font-size: 11.5px;
-  font-weight: 600;
-  min-width: 64px;
-}
-.sport-tab svg{ width:20px; height:20px; }
-.sport-tab:hover{ color: var(--text-dim); }
-.sport-tab.active{ color: var(--accent); background: rgba(242,169,59,0.1); }
 
 @media (max-width: 720px){
   .topbar{ flex-wrap:wrap; gap:12px; }
