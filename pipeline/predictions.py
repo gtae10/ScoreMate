@@ -2,6 +2,10 @@
 
 1. 경기 전 예측 (Elo): 팀 전력 점수를 경기 결과로 갱신하며 날짜순으로 예측한다. 그 날짜 이전 결과만 쓴다.
    하이퍼파라미터는 2024~2025 예측 성적으로 고르고(2023은 점수가 자리 잡는 기간), 2026으로 평가한다.
+   비교 기준으로 남겨 두고, 화면은 아래 1-2를 쓴다.
+1-2. 경기 전 예측 (Elo + 선발, elo_sp): Elo에 양 팀 선발 투수의 이전 기록 차이를 더한 로지스틱 회귀.
+   2023~2025로 학습해 2026으로 평가한다. 저장하는 예측은 이 학습 결과로 전 경기에 계산한 값이다
+   (계수 4개라 학습 시즌 값이 부풀려질 여지는 작지만, 평가 지표는 2026만 쓴다).
 2. 경기 중 예측: train_win_prob.py가 저장한 모델로 모든 타석의 홈팀 승리 확률을 계산해 저장한다.
 
     python predictions.py     # 둘 다 (train_win_prob.py를 먼저 실행해 둘 것)
@@ -17,7 +21,12 @@ from datetime import datetime
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+import pregame_features as pf
 
 from db import HERE, connect, require_tables
 
@@ -156,6 +165,81 @@ def walk_forward(games, test_seasons=(2025, 2026)):
     return out
 
 
+# ---------- 경기 전 예측 2: Elo + 선발 투수 ----------
+# 팀 전력(Elo)에 양 팀 선발의 이전 기록 차이를 더한 로지스틱 회귀. 다른 경기 전 정보(불펜, 타선, 일정, 날씨 등)도
+# 시험했지만 두 시즌 모두 나아지지 않아 넣지 않았다 (docs/predictions.md, pregame_features.py).
+
+SP_COLS = ["elo_logit", "sp_fip_diff", "sp_rest_diff", "sp_last_diff"]
+MIN_TRAIN_GAMES = 100
+
+
+def sp_frame(pred, starters):
+    f = pred.set_index("id").join(starters[["sp_fip_diff", "sp_rest_diff", "sp_last_diff"]], how="left")
+    f[["sp_fip_diff", "sp_rest_diff", "sp_last_diff"]] = f[["sp_fip_diff", "sp_rest_diff", "sp_last_diff"]].fillna(0.0)
+    f["elo_logit"] = np.log(f.home_win_prob / (1 - f.home_win_prob))
+    return f
+
+
+def fit_sp(frame, seasons):
+    """seasons의 승패가 갈린 경기로 학습. 경기가 너무 적거나 한쪽 결과만 있으면 None."""
+    d = decided(frame[frame.season.isin(seasons)].reset_index())
+    y = d.home_score > d.away_score
+    if len(d) < MIN_TRAIN_GAMES or y.nunique() < 2:
+        return None
+    return make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000)).fit(d[SP_COLS], y)
+
+
+def evaluate_sp(games, params, starters, test_season):
+    frame = sp_frame(elo(games, **params), starters)
+    model = fit_sp(frame, [s for s in frame.season.unique() if s < test_season])
+    test = decided(frame[frame.season == test_season].reset_index())
+    if model is None or test.empty:
+        return None
+    y = (test.home_score > test.away_score).to_numpy(int)
+    p, p_elo = model.predict_proba(test[SP_COLS])[:, 1], test.home_win_prob.to_numpy()
+    return {"model": scores(y, p), "elo": scores(y, p_elo),
+            "log_loss_gain_vs_elo_95ci": bootstrap_gain(y, p, p_elo), "calibration": calibration(y, p)}
+
+
+def run_pregame_sp(conn, games, params, walk_params=None, pa=None):
+    """Elo + 선발 모델을 저장하고 경기별 선발 정보를 game_starters에 넣는다. 학습할 경기가 모자라면 (None, None)."""
+    starters = pf.starter_table(pf.load_pa(conn) if pa is None else pa)
+    frame = sp_frame(elo(games, **params), starters)
+    train_seasons = sorted(int(s) for s in frame.season.unique() if s < TEST_SEASON)
+    model = fit_sp(frame, train_seasons)
+    if model is None:
+        return None, None
+    metrics = {"test_season": TEST_SEASON, **(evaluate_sp(games, params, starters, TEST_SEASON) or {})}
+    if walk_params:
+        metrics["walk_forward"] = {int(t): {"elo_params": wp, **(evaluate_sp(games, wp, starters, int(t)) or {})}
+                                   for t, wp in walk_params.items()}
+    scaler, lr = model[0], model[-1]
+    full = {"elo": params, "features": SP_COLS, "train_seasons": train_seasons,
+            "mean": scaler.mean_.round(6).tolist(), "scale": scaler.scale_.round(6).tolist(),
+            "coef": lr.coef_[0].round(6).tolist(), "intercept": round(float(lr.intercept_[0]), 6)}
+    p = model.predict_proba(frame[SP_COLS])[:, 1]
+    rows = []
+    for gid, side in itertools.product(starters.index, ("home", "away")):
+        r = starters.loc[gid]
+        rate = [None if pd.isna(r[f"{side}_{c}_rate"]) else float(r[f"{side}_{c}_rate"]) for c in ("k", "bb", "hr")]
+        rows.append((int(gid), side.upper(), r[f"{side}_name"], int(r[f"{side}_prior_pa"]), *rate,
+                     float(r[f"{side}_fip"]), int(r[f"{side}_rest"])))
+    try:
+        mid = save_model_version(conn, "elo_sp", "PREGAME", version_of(json.dumps(full, sort_keys=True).encode()),
+                                 full, metrics)
+        insert_many(conn, "INSERT INTO game_predictions VALUES (%s, %s, %s, %s, %s)",
+                    [(mid, int(gid), float(pi), round(r.home_rating, 2), round(r.away_rating, 2))
+                     for gid, pi, r in zip(frame.index, p, frame.itertuples())])
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM game_starters")
+        insert_many(conn, "INSERT INTO game_starters VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return mid, metrics
+
+
 # ---------- 저장 ----------
 
 def version_of(payload: bytes):
@@ -250,10 +334,10 @@ def run_ingame(conn, artifact=HERE / "artifacts" / "win_prob.joblib"):
 TOLERANCE = 1e-4  # 다시 계산한 지표는 scores()가 소수 4자리로 반올림한다 (반올림 저장 때 차이는 0.0009였다)
 
 
-def latest_model(conn, kind):
+def latest_model(conn, kind, name=None):
     with conn.cursor() as cur:
-        cur.execute("SELECT id, metrics FROM model_versions WHERE kind = %s ORDER BY created_at DESC, id DESC LIMIT 1",
-                    (kind,))
+        cur.execute("SELECT id, metrics FROM model_versions WHERE kind = %s AND name = COALESCE(%s, name) "
+                    "ORDER BY created_at DESC, id DESC LIMIT 1", (kind, name))
         row = cur.fetchone()
     return (row[0], json.loads(row[1]) if row[1] else {}) if row else (None, {})
 
@@ -276,23 +360,33 @@ def verify_stored(conn):
     평가는 파이썬 메모리의 값으로 했으므로, 저장 과정에서 행이 빠지거나 다른 경기에 붙으면 여기서 드러난다.
     """
     problems = []
-    mid, metrics = latest_model(conn, "PREGAME")
-    if mid is None:
-        return ["경기 전 예측 모델이 없습니다"]
+    for name, key in (("elo", "elo"), ("elo_sp", "model")):
+        mid, metrics = latest_model(conn, "PREGAME", name)
+        if mid is None:
+            if name == "elo":
+                return ["경기 전 예측 모델이 없습니다"]
+            continue  # elo_sp는 학습할 경기가 모자라면(테스트용 일부 데이터) 만들지 않는다
+        verify_pregame(conn, problems, name, mid, metrics, key)
+    return verify_ingame(conn, problems)
+
+
+def verify_pregame(conn, problems, name, mid, metrics, key):
     g = fetch(conn, """
         SELECT g.season, g.home_score, g.away_score, gp.home_win_prob p
         FROM games g LEFT JOIN game_predictions gp ON gp.game_id = g.id AND gp.model_version_id = %s
         WHERE g.league = 'KBO' AND g.status = 'FINISHED' AND g.source_game_id IS NOT NULL""", (mid,))
     if g.p.isna().any():
-        problems.append(f"경기 전 예측이 없는 경기 {int(g.p.isna().sum())}개")
+        problems.append(f"경기 전 예측({name})이 없는 경기 {int(g.p.isna().sum())}개")
     g = g.dropna().astype({"p": float})
     if ((g.p <= 0) | (g.p >= 1)).any():
-        problems.append("경기 전 예측에 0 또는 1인 확률이 있음")
+        problems.append(f"경기 전 예측({name})에 0 또는 1인 확률이 있음")
     d = decided(g[g.season == metrics.get("test_season")])
     if len(d):
-        compare(problems, f"경기 전 {metrics['test_season']}", metrics.get("elo", {}),
+        compare(problems, f"경기 전 {name} {metrics['test_season']}", metrics.get(key, {}),
                 scores((d.home_score > d.away_score).to_numpy(int), d.p.to_numpy()))
 
+
+def verify_ingame(conn, problems):
     mid, metrics = latest_model(conn, "INGAME")
     if mid is None:
         return problems + ["경기 중 예측 모델이 없습니다"]
@@ -313,7 +407,8 @@ def verify_stored(conn):
 
 def main():
     conn = connect()
-    require_tables(conn, "games", "plate_appearances", "model_versions", "game_predictions", "pa_win_probs")
+    require_tables(conn, "games", "plate_appearances", "model_versions", "game_predictions", "pa_win_probs",
+                   "game_starters")
     t = datetime.now()
     mid, params, m = run_pregame(conn)
     print(f"경기 전 예측(Elo) 저장: 모델 {mid}, 설정 {params} ({(datetime.now() - t).total_seconds():.0f}초)")
@@ -328,6 +423,18 @@ def main():
         print(f"  [시즌별 평가 {season}] 설정 {w['params']} Elo {w['elo']}")
         print(f"      홈 승률 고정 {w['home_rate']['log_loss']}, 시즌 승률 {w['season_record']['log_loss']}, "
               f"개선 구간 {w['log_loss_gain_vs_home_rate_95ci']} / {w['log_loss_gain_vs_season_record_95ci']}")
+    t = datetime.now()
+    walk = {t_: w["params"] for t_, w in m.get("walk_forward", {}).items()}
+    mid, sm = run_pregame_sp(conn, load_games(conn), params, walk)
+    if mid is None:
+        print("경기 전 예측(Elo + 선발): 학습할 경기가 모자라 건너뜀")
+    else:
+        print(f"경기 전 예측(Elo + 선발) 저장: 모델 {mid} ({(datetime.now() - t).total_seconds():.0f}초)")
+        print(f"  {TEST_SEASON} 평가: {sm.get('model')}")
+        print(f"  Elo 대비 log loss 개선 95% 구간 {sm.get('log_loss_gain_vs_elo_95ci')}")
+        for season, w in sm.get("walk_forward", {}).items():
+            print(f"  [시즌별 평가 {season}] {w.get('model', {}).get('log_loss')} (Elo {w.get('elo', {}).get('log_loss')}), "
+                  f"정확도 {w.get('model', {}).get('accuracy')}, 개선 구간 {w.get('log_loss_gain_vs_elo_95ci')}")
     t = datetime.now()
     mid, n = run_ingame(conn)
     print(f"경기 중 예측 저장: 모델 {mid}, 타석 {n:,}개 ({(datetime.now() - t).total_seconds():.0f}초)")

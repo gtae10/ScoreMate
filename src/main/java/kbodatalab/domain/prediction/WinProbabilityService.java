@@ -26,7 +26,42 @@ public class WinProbabilityService {
     private static final String LATEST = """
             (SELECT id FROM model_versions WHERE kind = ? ORDER BY created_at DESC, id DESC LIMIT 1)""";
 
+    private static final String LATEST_NAMED = """
+            (SELECT id FROM model_versions WHERE kind = 'PREGAME' AND name = ? ORDER BY created_at DESC, id DESC LIMIT 1)""";
+
     private final JdbcTemplate jdbc;
+
+    /** 경기 전 예측: 최신 경기 전 모델(Elo + 선발)의 값, 팀 전력(Elo)만 본 값, 양 팀 선발 투수. */
+    public Optional<Pregame> pregameFor(long gameId) {
+        List<Double> model = jdbc.queryForList(
+                "SELECT home_win_prob FROM game_predictions WHERE game_id = ? AND model_version_id = " + LATEST,
+                Double.class, gameId, "PREGAME");
+        if (model.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Double> elo = jdbc.queryForList(
+                "SELECT home_win_prob FROM game_predictions WHERE game_id = ? AND model_version_id = " + LATEST_NAMED,
+                Double.class, gameId, "elo");
+        Starter home = null;
+        Starter away = null;
+        for (Object[] r : jdbc.query("""
+                SELECT side, pitcher_name, prior_pa, k_rate, bb_rate, rest_days FROM game_starters WHERE game_id = ?""",
+                (rs, i) -> new Object[]{rs.getString(1), new Starter(rs.getString(2), rs.getInt(3),
+                        pctOrNull(rs.getObject(4)), pctOrNull(rs.getObject(5)), rs.getInt(6))}, gameId)) {
+            if ("HOME".equals(r[0])) {
+                home = (Starter) r[1];
+            } else {
+                away = (Starter) r[1];
+            }
+        }
+        Integer eloPct = elo.isEmpty() ? null : pct(elo.get(0));
+        int modelPct = pct(model.get(0));
+        return Optional.of(new Pregame(modelPct, eloPct, eloPct == null ? null : modelPct - eloPct, home, away));
+    }
+
+    private static Integer pctOrNull(Object rate) {
+        return rate == null ? null : pct(((Number) rate).doubleValue());
+    }
 
     public Optional<WinProbChart> chartFor(long gameId) {
         List<PaPoint> pas = jdbc.query("""
@@ -123,6 +158,14 @@ public class WinProbabilityService {
 
     /** SVG 글자 위치 (템플릿에서 계산하지 않도록 미리 정한다) */
     public record Labels(String homeY, String awayY, String midY, String rightX, String tickY) {
+    }
+
+    /** rest: 직전 선발 등판 후 지난 날 (15는 15일 이상 또는 데이터 안 첫 선발) */
+    public record Starter(String name, int priorPa, Integer kPct, Integer bbPct, int restDays) {
+    }
+
+    /** starterEffectPct: 선발 정보로 홈팀 승리 확률이 바뀐 폭 (%p) */
+    public record Pregame(int homePct, Integer teamOnlyHomePct, Integer starterEffectPct, Starter home, Starter away) {
     }
 
     public record WinProbChart(int width, int height, String linePath, String areaPath, String midY,

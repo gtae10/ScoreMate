@@ -77,6 +77,7 @@ public class MatchDetailPageController {
         model.addAttribute("liveBox", matchService.getLiveBox(id));
         // 모델 예측(경기 전 Elo, 타석별 승리 확률)이 저장된 경기만 차트를 보여 준다.
         model.addAttribute("winProb", winProbabilityService.chartFor(id).orElse(null));
+        model.addAttribute("pregame", winProbabilityService.pregameFor(id).orElse(null));
 
         return "match-detail";
     }

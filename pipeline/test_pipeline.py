@@ -449,3 +449,36 @@ def test_보정_기울기는_확률_크기가_맞으면_1_신중하면_1보다_�
     y = (rng.random(20000) < 1 / (1 + np.exp(-z))).astype(float)
     assert abs(calibration_slope(y, 1 / (1 + np.exp(-z))) - 1) < 0.1
     assert calibration_slope(y, 1 / (1 + np.exp(-z / 2))) > 1.8   # 확률을 반으로 줄인(신중한) 예측
+
+
+# ---- 경기 전 피처 (선발 투수) ----
+import pregame_features as pf
+
+
+def test_이전_기록은_그날_경기를_빼고_센다():
+    rows = pd.DataFrame({"pitcher": ["a", "a", "a", "a"],
+                         "game_date": pd.to_datetime(["2025-04-01", "2025-04-01", "2025-04-03", "2025-04-05"]),
+                         "k": [1, 1, 0, 1]})
+    prior = pf.prior_totals(rows, "pitcher", ["k"]).k
+    assert prior.tolist() == [0, 2, 2]   # 4/1 경기 전 0, 4/3 전 2 (4/1 두 경기), 4/5 전 2
+
+
+def test_선발은_각_팀_1회_첫_타석_투수이고_첫_등판은_이전_기록이_없다(conn, sample):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    st = pf.starter_table(pf.load_pa(conn))
+    assert len(st) == 3
+    first = sample.sort_values(["game_pk", "at_bat_number", "pitch_number"]).groupby(["game_pk", "inning_topbot"]).pitcher.first()
+    expected_home = set(first.xs("top", level=1))
+    assert set(st.home_pitcher) == expected_home
+    assert (st.home_prior_pa >= 0).all() and (st[["home_fip", "away_fip"]].notna()).all().all()
+
+
+def test_선발_모델은_학습할_경기가_모자라면_만들지_않는다(conn, sample):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    mid, _ = pr.run_pregame_sp(conn, pr.load_games(conn), dict(k=4, home_adv=10, carry=0.67))
+    assert mid is None
+    assert query(conn, "SELECT COUNT(*) FROM game_starters") == ((0,),)

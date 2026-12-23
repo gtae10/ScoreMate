@@ -159,8 +159,19 @@
     <section class="wp-panel" th:if="${winProb != null}" aria-labelledby="wp-title">
       <div class="wp-head">
         <h3 class="panel-title" id="wp-title">승리 확률</h3>
-        <div class="wp-pregame" th:if="${winProb.pregameHomePct != null}">
-          경기 전 예측 <strong th:text="|${match.homeTeam} ${winProb.pregameHomePct}%|">홈 54%</strong>
+        <div class="wp-pregame" th:if="${pregame != null}">
+          경기 전 예측 <strong th:text="|${match.homeTeam} ${pregame.homePct}%|">홈 54%</strong>
+          <span class="wp-pregame-split" th:if="${pregame.teamOnlyHomePct != null}"
+                th:text="|팀 전력만 ${pregame.teamOnlyHomePct}% · 선발 ${pregame.starterEffectPct >= 0 ? '+' : ''}${pregame.starterEffectPct}%p|">팀 전력만 52% · 선발 +2%p</span>
+        </div>
+      </div>
+      <div class="wp-starters" th:if="${pregame != null and pregame.away != null and pregame.home != null}">
+        <div class="wp-starter" th:each="s, it : ${ {pregame.away, pregame.home} }">
+          <span class="wp-starter-side" th:text="|${it.index == 0 ? match.awayTeam : match.homeTeam} 선발|">원정 선발</span>
+          <strong class="wp-starter-name" th:text="${s.name ?: '미상'}">투수</strong>
+          <span class="wp-starter-meta" th:if="${s.priorPa > 0}"><span th:text="|이전 ${s.priorPa}타석|">이전 300타석</span> · <span th:text="|삼진 ${s.kPct}%|">삼진 22%</span> · <span th:text="|볼넷 ${s.bbPct}%|">볼넷 8%</span></span>
+          <span class="wp-starter-meta" th:if="${s.priorPa == 0}">이전 기록 없음</span>
+          <span class="wp-starter-meta" th:if="${s.restDays < 15}" th:text="|${s.restDays}일 휴식|">5일 휴식</span>
         </div>
       </div>
       <svg class="wp-chart" role="img"
@@ -190,7 +201,7 @@
         <span th:text="|${winProb.key.inning} ${winProb.key.batter} · ${winProb.key.event}|">7회말 타자 · 홈런</span>
         <span class="wp-key-delta" th:text="|${match.homeTeam} 승리 확률 ${winProb.key.fromPct}% → ${winProb.key.toPct}%|">38% → 71%</span>
       </p>
-      <p class="wp-note">모델이 추정한 값이며 공식 기록이 아닙니다. 경기 상황(이닝·점수 차·아웃·주자)만 보고 두 팀 전력은 같다고 봅니다. 아래쪽 숫자는 이닝입니다.<span th:if="${match.matchDate.year < 2026}"> 이 경기의 시즌은 모델 학습에 쓰였으므로 실제보다 잘 맞아 보일 수 있습니다.</span></p>
+      <p class="wp-note">모델이 추정한 값이며 공식 기록이 아닙니다. 경기 전 예측은 팀 전력(Elo)과 양 팀 선발의 그날 이전 기록으로, 곡선은 경기 상황(이닝·점수 차·아웃·주자)만으로 계산합니다(곡선은 두 팀 전력을 같다고 봅니다). 삼진·볼넷은 상대한 타석 대비 비율입니다. 아래쪽 숫자는 이닝입니다.<span th:if="${match.matchDate.year < 2026}"> 이 경기의 시즌은 모델 학습에 쓰였으므로 실제보다 잘 맞아 보일 수 있습니다.</span></p>
     </section>
   </div>
 </main>
