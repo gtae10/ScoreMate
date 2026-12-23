@@ -19,6 +19,7 @@ KBO(한국프로야구) 투구 단위 공개 데이터를 **적재 → 정규화
 | 튜닝 | 투수 구종 분포 조회 150.7 → 16.1 ms, 전체 변환 3분 11초 → 1분 49초 ([상세](docs/query-tuning.md)) |
 | 모델 | 승리 확률(로지스틱): 2026 테스트 log loss 0.465, AUC 0.855. 점수 차만 쓴 기준보다 나음 |
 | 스키마 관리 | Flyway V1~V5. 빈 DB에 전부 적용해 엔티티와 맞는지 테스트 |
+| 집계 계층 | 시즌별 타자·투수 기록, 득점 기대값 표(RE24), 구종 평균. 원본에서 따로 계산한 값과 선수·칸 단위로 대조 |
 | 증분 처리 | 데이터셋 버전을 lock 파일로 고정하고, 바뀐 시즌만 다시 적재·변환. 바뀐 게 없으면 약 6초 |
 | CI | push마다 GitHub Actions가 같은 docker-compose로 MySQL을 띄워 Java·Python 테스트 실행 |
 
@@ -32,6 +33,7 @@ raw_pitches (원본 그대로)
    │  pipeline/build_core.py      정규화 + 원본과 대조 검증
    ▼
 people · games · plate_appearances · pitches (+ 코드 테이블)
+   ├─▶ pipeline/build_aggregates.py 시즌 기록·득점 기대값·구종 평균 + 원본과 대조 검증
    ├─▶ pipeline/train_win_prob.py   승리 확률 모델 (시간순 교차 검증)
    └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판), 순위, 선수
 ```
@@ -95,7 +97,7 @@ MySQL 8.4가 `127.0.0.1:3307`에 뜨고, `kbodatalab` DB와 계정이 `.env` 값
 ```
 
 ### 5. 데이터 적재·변환·학습
-[pipeline/README.md](pipeline/README.md)를 따릅니다(적재 약 1분, 변환 약 2분).
+[pipeline/README.md](pipeline/README.md)를 따릅니다(적재 약 1분, 변환 약 2분, 집계 약 1분 40초).
 
 ### 6. 웹 화면
 ```bash

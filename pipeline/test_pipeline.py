@@ -260,3 +260,58 @@ def test_원본이_그대로면_변환을_건너뛰고_다시_적재하면_변�
     lp.record(conn, SEASON, "SUCCESS", now, rows=1)
     assert not build_core.up_to_date(conn, SEASON)          # 새로 적재됨
     assert not build_core.up_to_date(conn, SEASON + 1)      # 다른 시즌과 섞이지 않는다
+
+
+# ---- 집계 계층 ----
+import build_aggregates
+
+
+def build_all(conn, sample):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    return build_aggregates.run(SEASON, conn)
+
+
+def test_집계는_원본과_맞고_다시_해도_같다(conn, sample):
+    assert build_all(conn, sample)
+    snapshot = {t: query(conn, f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in build_aggregates.TABLES}
+    assert all(snapshot.values())
+    assert build_aggregates.run(SEASON, conn)
+    assert {t: query(conn, f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in build_aggregates.TABLES} == snapshot
+    # 투구 수는 원본 투구 행과 같아야 한다
+    assert int(query(conn, "SELECT SUM(pitches) FROM season_pitching")[0][0]) == (sample.pitch_number > 0).sum()
+    # 타자 합계 홈런 = 원본 홈런 타석 수
+    hr = sample[sample.events == "home_run"].groupby(["game_pk", "at_bat_number"]).ngroups
+    assert int(query(conn, "SELECT SUM(hr) FROM season_batting")[0][0]) == hr
+
+
+def test_득점_기대값은_3아웃으로_끝난_이닝만_쓴다(conn, sample):
+    assert build_all(conn, sample)
+    complete = (sample.groupby(["game_pk", "inning", "inning_topbot"]).post_outs.max() == 3)
+    pas = sample.groupby(["game_pk", "inning", "inning_topbot"]).at_bat_number.nunique()
+    assert int(query(conn, "SELECT SUM(pa_count) FROM run_expectancy")[0][0]) == pas[complete].sum()
+    assert query(conn, "SELECT MAX(outs) FROM run_expectancy")[0][0] <= 2
+
+
+def test_핵심_테이블이_어긋나면_집계를_롤백하고_실패를_기록한다(conn, sample):
+    assert build_all(conn, sample)
+    before = query(conn, "SELECT * FROM season_batting ORDER BY batter_id")
+    with conn.cursor() as cur:  # 홈런 하나를 단타로 바꿔 원본과 어긋나게 한다
+        cur.execute("UPDATE plate_appearances SET event_code = 'single' WHERE event_code = 'home_run' LIMIT 1")
+    conn.commit()
+    assert not build_aggregates.run(SEASON, conn)
+    assert query(conn, "SELECT * FROM season_batting ORDER BY batter_id") == before
+    status, error = query(conn, "SELECT status, error FROM ingest_runs WHERE job = 'build_aggregates' "
+                                "ORDER BY id DESC LIMIT 1")[0]
+    assert status == "FAILED" and "타자별 타격 기록" in error
+
+
+def test_집계는_변환이_새로_되면_다시_한다(conn):
+    now = pd.Timestamp.now().to_pydatetime()
+    build_core.record(conn, SEASON, "SUCCESS", now, rows=1)
+    assert not build_core.up_to_date(conn, SEASON, "build_aggregates", "build_core")
+    build_aggregates.record(conn, SEASON, "SUCCESS", now, rows=1)
+    assert build_core.up_to_date(conn, SEASON, "build_aggregates", "build_core")
+    build_core.record(conn, SEASON, "SUCCESS", now, rows=1)
+    assert not build_core.up_to_date(conn, SEASON, "build_aggregates", "build_core")
