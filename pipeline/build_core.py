@@ -288,13 +288,13 @@ def record(conn, season, status, started, rows=None, error=None):
     conn.commit()
 
 
-def up_to_date(conn, season):
-    """마지막 성공 변환이 마지막 성공 적재보다 나중이면 True (ingest_runs의 id는 시간 순서)."""
+def up_to_date(conn, season, job=JOB, upstream="load_raw"):
+    """job의 마지막 성공이 앞 단계(upstream)의 마지막 성공보다 나중이면 True (ingest_runs의 id는 시간 순서)."""
     with conn.cursor() as cur:
         cur.execute("SELECT job, MAX(id) FROM ingest_runs WHERE season = %s AND status = 'SUCCESS' "
-                    "AND job IN ('load_raw', %s) GROUP BY job", (season, JOB))
+                    "AND job IN (%s, %s) GROUP BY job", (season, upstream, job))
         last = dict(cur.fetchall())
-    return JOB in last and last[JOB] > last.get("load_raw", 0)
+    return job in last and last[job] > last.get(upstream, 0)
 
 
 PROFILE = False
