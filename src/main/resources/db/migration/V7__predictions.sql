@@ -17,7 +17,7 @@ CREATE TABLE model_versions (
 CREATE TABLE game_predictions (
   model_version_id INT          NOT NULL,
   game_id          BIGINT       NOT NULL,
-  home_win_prob    DECIMAL(5,4) NOT NULL,
+  home_win_prob    DOUBLE       NOT NULL COMMENT '모델 출력 그대로 (반올림하면 0/1이 되는 극단값이 생긴다)',
   home_rating      DECIMAL(7,2) NULL COMMENT '예측 시점의 홈팀 전력 점수 (Elo)',
   away_rating      DECIMAL(7,2) NULL,
   PRIMARY KEY (model_version_id, game_id),
@@ -32,7 +32,7 @@ CREATE TABLE pa_win_probs (
   model_version_id INT          NOT NULL,
   game_id          BIGINT       NOT NULL,
   pa_no            SMALLINT     NOT NULL,
-  home_win_prob    DECIMAL(5,4) NOT NULL,
+  home_win_prob    DOUBLE       NOT NULL COMMENT '모델 출력 그대로 (반올림하면 0/1이 되는 극단값이 생긴다)',
   PRIMARY KEY (model_version_id, game_id, pa_no),
   KEY idx_pwp_game (game_id),
   CONSTRAINT fk_pwp_model FOREIGN KEY (model_version_id) REFERENCES model_versions (id) ON DELETE CASCADE,

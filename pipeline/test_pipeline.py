@@ -1,6 +1,4 @@
 """pytest. DB 테스트는 별도의 kbodatalab_test DB를 만들어 쓰고 지운다 (.env의 root 비밀번호 사용)."""
-from decimal import Decimal
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -395,4 +393,26 @@ def test_예측_저장은_다시_해도_같고_모델_버전별로_남는다(con
         pr.run_ingame(conn, artifact)
     n_pa = sample.groupby(["game_pk", "at_bat_number"]).ngroups
     assert query(conn, "SELECT COUNT(*), MIN(home_win_prob), MAX(home_win_prob) FROM pa_win_probs") == \
-        ((n_pa, Decimal("0.6000"), Decimal("0.6000")),)
+        ((n_pa, 0.6, 0.6),)
+
+
+def test_저장값_검증은_빠진_예측과_다른_지표를_잡는다(conn, sample, tmp_path):
+    import joblib
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    pr.run_pregame(conn, params=dict(k=4, home_adv=10, carry=0.67))
+    artifact = tmp_path / "win_prob.joblib"
+    joblib.dump({"model": ConstantModel(), "features": FEATURES}, artifact)
+    pr.run_ingame(conn, artifact)
+    assert pr.verify_stored(conn) == []
+    with conn.cursor() as cur:  # 저장 중 한 행이 빠진 상황
+        cur.execute("DELETE FROM pa_win_probs LIMIT 1")
+    conn.commit()
+    assert pr.verify_stored(conn) == ["승리 확률이 없는 타석 1개"]
+    # 반올림 저장 때처럼 기록과 다시 계산한 값이 어긋나면 잡는다 (0.0009 차이)
+    problems = []
+    pr.compare(problems, "경기 중 2026", {"log_loss": 0.4646}, {"log_loss": 0.4655})
+    assert problems and "log_loss" in problems[0]
+    pr.compare(problems := [], "경기 중 2026", {"log_loss": 0.46459}, {"log_loss": 0.4646})
+    assert problems == []
