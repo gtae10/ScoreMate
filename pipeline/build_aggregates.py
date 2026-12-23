@@ -47,6 +47,14 @@ BUILD = {
                    WHERE {SEASON_GAMES} GROUP BY p.pitcher_id) pc ON pc.pitcher_id = pa.pitcher_id
         WHERE {SEASON_GAMES}
         GROUP BY pa.pitcher_id""",
+    # 타석 도중 교체되어 타석 결과 없이 투구만 한 투수도 투구 수는 남긴다.
+    "season_pitching (투구만 한 투수)": f"""
+        INSERT INTO season_pitching
+        SELECT %(season)s, p.pitcher_id, COUNT(DISTINCT p.game_id), 0, 0, 0, 0, 0, 0, 0, 0, COUNT(*)
+        FROM pitches p JOIN games g ON g.id = p.game_id
+        WHERE {SEASON_GAMES} AND NOT EXISTS (SELECT 1 FROM season_pitching s
+                                             WHERE s.season = %(season)s AND s.pitcher_id = p.pitcher_id)
+        GROUP BY p.pitcher_id""",
     "run_expectancy": f"""
         INSERT INTO run_expectancy
         WITH pa AS (
@@ -141,7 +149,8 @@ def build_season(conn, season):
     with conn.cursor() as cur:
         for table in TABLES:
             cur.execute(f"DELETE FROM {table} WHERE season = %(season)s", params)
-            cur.execute(BUILD[table], params)
+        for sql in BUILD.values():  # 순서대로 (투구만 한 투수는 투수 기록 다음)
+            cur.execute(sql, params)
         problems = []
         for name, sql in CHECKS.items():
             cur.execute(sql, params)

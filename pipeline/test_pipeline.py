@@ -315,3 +315,16 @@ def test_집계는_변환이_새로_되면_다시_한다(conn):
     assert build_core.up_to_date(conn, SEASON, "build_aggregates", "build_core")
     build_core.record(conn, SEASON, "SUCCESS", now, rows=1)
     assert not build_core.up_to_date(conn, SEASON, "build_aggregates", "build_core")
+
+
+def test_타석_결과_없이_투구만_한_투수도_투구_수가_남는다(conn, sample):
+    # 투구가 2개 이상인 타석의 첫 투구를 다른 투수가 던진 것으로 바꾼다 (타석 도중 교체).
+    # 타석의 투수는 마지막 투구의 투수이므로 RELIEF1은 타석 기록 없이 투구 1개만 남는다.
+    pitched = sample[sample.pitch_number > 0]
+    pa = pitched.groupby(["game_pk", "at_bat_number"]).pitch_number.transform("count")
+    first = pitched[(pa >= 2) & (pitched.pitch_number == 1)].iloc[0]
+    swapped = sample.copy()
+    swapped.loc[first.name, "pitcher"] = "RELIEF1"
+    assert build_all(conn, swapped)
+    assert query(conn, "SELECT s.bf, s.pitches FROM season_pitching s JOIN people p ON p.id = s.pitcher_id "
+                       "WHERE p.source_id = 'RELIEF1'") == ((0, 1),)
