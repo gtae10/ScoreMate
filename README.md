@@ -62,7 +62,7 @@ people · games · plate_appearances · pitches (+ 코드 테이블)
 ## 실행 방법
 
 ### 1. 준비
-- Java 17, Python 3.11 이상, Docker Desktop
+- Java 17, Python 3.12 이상(파이프라인, scikit-learn 1.10 요구), Docker Desktop
 
 ### 2. 환경변수 (.env)
 ```bash
