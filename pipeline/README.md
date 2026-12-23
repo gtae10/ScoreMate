@@ -15,7 +15,8 @@ py -3.13 -m venv .venv
 .venv/Scripts/python build_aggregates.py # 핵심 테이블 -> 집계 테이블 + 원본 대조 (약 1분 40초)
 .venv/Scripts/python bench_queries.py v4 # 조회 쿼리 성능 측정 (docs/query-tuning.md)
 .venv/Scripts/python train_win_prob.py   # 학습 + 평가
-.venv/Scripts/python predictions.py      # 경기 전 Elo 예측 + 타석별 승리 확률 저장 (약 1분 40초, docs/predictions.md)
+.venv/Scripts/python predictions.py      # 경기 전 Elo 예측 + 타석별 승리 확률 저장 + 저장값 검증 (docs/predictions.md)
+.venv/Scripts/python validate_models.py  # 추가 검증 5가지 (상황별 보정, 성질, Elo vs 성적 등)
 .venv/Scripts/python -m pytest           # 테스트 (DB가 떠 있어야 함, 임시 DB를 만들고 지움)
 ```
 

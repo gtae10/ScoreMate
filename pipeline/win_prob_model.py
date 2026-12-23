@@ -1,4 +1,6 @@
 """홈팀 승리 확률 모델 후보들. (저장한 모델을 다른 코드에서 불러올 수 있게 학습 스크립트와 분리)"""
+import itertools
+
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -13,7 +15,9 @@ FEATURES = ["inning", "is_bottom", "outs", "on1", "on2", "on3", "score_diff"]
 def interactions(x):
     """점수 차는 경기가 끝나갈수록 중요해지므로 남은 이닝과의 상호작용을 넣는다."""
     sign = np.where(x.is_bottom == 1, 1, -1)  # 주자는 공격팀에 유리
-    left = np.clip(9 - x.inning + np.where(x.is_bottom == 1, 0.5, 1) - x.outs / 6, 0.25, None)
+    # 남은 시간은 반이닝 단위로만 센다. 이번 반이닝의 아웃은 공격팀 기회만 줄이고 상대 팀 차례 수는 그대로라서,
+    # 아웃을 넣으면 "아웃이 늘면 앞선 공격팀이 유리해지는" 잘못된 관계가 생겼다 (성질 검사에서 329건 위반).
+    left = np.clip(9 - x.inning + np.where(x.is_bottom == 1, 0.5, 1), 0.25, None)
     return np.column_stack([x.score_diff, x.score_diff / np.sqrt(left), sign, sign * x.outs,
                             *(sign * x[b] / np.sqrt(left) for b in ("on1", "on2", "on3"))])
 
@@ -73,6 +77,47 @@ class MarkovWinProb:
                                x.score_diff.to_numpy(int))
         p = np.clip(win / np.maximum(1 - tie, 1e-9), 0.001, 0.999)  # 무승부가 아닐 때의 승률
         return np.column_stack([1 - p, p])
+
+
+def property_checks(model):
+    """모든 상황 조합에서 야구 상식 규칙을 어기는 경우를 센다. {규칙: {비교, 위반, 가장_큰_위반}}, {예시: 확률}.
+
+    학습 데이터가 적은 상황(연장, 큰 점수 차)에서 모델이 이상한 값을 내도 평균 지표에는 잘 안 드러나서 따로 본다.
+    """
+    grid = pd.DataFrame(list(itertools.product(range(1, 12), (0, 1), (0, 1, 2), (0, 1), (0, 1), (0, 1),
+                                               range(-6, 7))), columns=FEATURES)
+    g = pd.Series(model.predict_proba(grid)[:, 1], index=pd.MultiIndex.from_frame(grid))
+    keys = list(g.index)
+    rules = {}
+
+    def check(name, pairs):
+        diffs = np.array([b - a for a, b in pairs])  # 규칙상 b >= a 여야 한다
+        bad = diffs < -1e-9
+        rules[name] = {"비교": int(len(diffs)), "위반": int(bad.sum()),
+                       "가장_큰_위반": round(float(-diffs[bad].min()), 4) if bad.any() else 0.0}
+
+    check("점수 차↑ → 홈 승률↑", [(g[k], g[k[:-1] + (k[-1] + 1,)]) for k in keys if k[-1] < 6])
+    pairs = []  # 주자가 한 명 늘면 공격팀(말이면 홈, 초면 원정)에 유리하다
+    for k in keys:
+        for i in (3, 4, 5):
+            if k[i] == 0:
+                more = k[:i] + (1,) + k[i + 1:]
+                pairs.append((g[k], g[more]) if k[1] == 1 else (g[more], g[k]))
+    check("주자↑ → 공격팀 유리", pairs)
+    pairs = []  # 아웃이 늘면 공격팀에 불리하다
+    for k in keys:
+        if k[2] < 2:
+            more = k[:2] + (k[2] + 1,) + k[3:]
+            pairs.append((g[more], g[k]) if k[1] == 1 else (g[k], g[more]))
+    check("아웃↑ → 공격팀 불리", pairs)
+    check("앞선 채 이닝↑ → 홈 승률↑", [(g[k], g[(k[0] + 1,) + k[1:]]) for k in keys if k[0] < 11 and k[-1] > 0])
+    examples = {"1회초 0:0": (1, 0, 0, 0, 0, 0, 0), "9회말 동점 무사 만루": (9, 1, 0, 1, 1, 1, 0),
+                "9회말 1점 뒤 2사 주자 없음": (9, 1, 2, 0, 0, 0, -1), "9회초 3점 앞 2사": (9, 0, 2, 0, 0, 0, 3)}
+    return rules, {name: round(float(g[k]), 3) for name, k in examples.items()}
+
+
+def violations(rules):
+    return sum(r["위반"] for r in rules.values())
 
 
 def candidates():

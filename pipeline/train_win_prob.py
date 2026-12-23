@@ -3,6 +3,7 @@
 시즌 순서대로 나눈다: (2023 -> 2024), (2023~2024 -> 2025) 두 번의 검증으로 모델을 고르고,
 2023~2025로 재학습해 2026으로 최종 평가한다.
 같은 경기의 타석이 학습과 평가에 섞이지 않고, 2026은 모델 선택에 쓰지 않는다.
+야구 상식 규칙(점수 차·주자·아웃·이닝, win_prob_model.property_checks)을 하나라도 어기는 모델은 고르지 않는다.
 무승부 경기는 승패 라벨이 없어 제외한다.
 """
 import json
@@ -14,7 +15,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 from db import HERE, connect
-from win_prob_model import FEATURES, candidates
+from win_prob_model import FEATURES, candidates, property_checks, violations
 
 QUERY = """
 SELECT g.source_game_id game_pk, g.season, pa.pa_no at_bat_number, pa.inning, pa.is_bottom,
@@ -66,9 +67,14 @@ def main():
             folds.append(log_loss(val.home_win, model.fit(fit, fit.home_win).predict_proba(val)[:, 1]))
         val_loss[name] = {"2024": folds[0], "2025": folds[1], "mean": float(np.mean(folds))}
         print(f"  검증 log loss {name}: {folds[0]:.4f} / {folds[1]:.4f}")
-    best = min(val_loss, key=lambda k: val_loss[k]["mean"])
-
     models = {name: m.fit(train, train.home_win) for name, m in candidates()}
+    checks = {name: dict(zip(("rules", "examples"), property_checks(m))) for name, m in models.items()}
+    allowed = [n for n in val_loss if violations(checks[n]["rules"]) == 0]
+    for name, c in checks.items():
+        print(f"  성질 검사 {name}: 위반 {violations(c['rules'])}건")
+    if not allowed:
+        raise SystemExit("모든 후보가 성질 검사를 어겨서 고를 모델이 없습니다")
+    best = min(allowed, key=lambda k: val_loss[k]["mean"])
     model = models[best]
     y, p = test.home_win.to_numpy(), model.predict_proba(test)[:, 1]
 
@@ -82,7 +88,7 @@ def main():
         pred=("pred", "mean"), actual=("actual", "mean"), n=("pred", "size"))
     early = test.inning.to_numpy() <= 3
     result = {
-        "selected": best, "validation_log_loss": val_loss,
+        "selected": best, "validation_log_loss": val_loss, "property_checks": checks,
         "test_2026": {"model": scores(y, p), "score_diff_only": scores(y, p_simple), "home_rate": scores(y, rate)},
         "log_loss_gain_vs_score_diff_only_95ci": game_bootstrap_ci(test.game_pk.to_numpy(), y, p, p_simple),
         "test_2026_by_phase": {"inning_1_3": scores(y[early], p[early]), "inning_4_plus": scores(y[~early], p[~early])},

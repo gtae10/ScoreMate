@@ -416,3 +416,27 @@ def test_저장값_검증은_빠진_예측과_다른_지표를_잡는다(conn, s
     assert problems and "log_loss" in problems[0]
     pr.compare(problems := [], "경기 중 2026", {"log_loss": 0.46459}, {"log_loss": 0.4646})
     assert problems == []
+
+
+# ---- 승리 확률 모델 성질 검사 ----
+from win_prob_model import property_checks, violations
+
+
+class LeadModel:
+    """점수 차와 공격팀 주자·아웃만 보는 단순 모델. sign_outs=-1이면 아웃이 늘수록 공격팀이 유리한 잘못된 모델."""
+    def __init__(self, sign_outs=1):
+        self.sign_outs = sign_outs
+
+    def predict_proba(self, x):
+        sign = np.where(x.is_bottom == 1, 1, -1)
+        z = 0.5 * x.score_diff * (1 + x.inning / 9) + sign * (0.1 * (x.on1 + x.on2 + x.on3) - self.sign_outs * 0.1 * x.outs)
+        p = 1 / (1 + np.exp(-z))
+        return np.column_stack([1 - p, p])
+
+
+def test_성질_검사는_상식을_어기는_모델을_잡는다():
+    good, _ = property_checks(LeadModel())
+    assert violations(good) == 0
+    bad, _ = property_checks(LeadModel(sign_outs=-1))
+    assert bad["아웃↑ → 공격팀 불리"]["위반"] == bad["아웃↑ → 공격팀 불리"]["비교"]
+    assert bad["점수 차↑ → 홈 승률↑"]["위반"] == 0
