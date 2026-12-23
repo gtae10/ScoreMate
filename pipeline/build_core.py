@@ -5,6 +5,9 @@ games는 행을 지우지 않고 갱신하므로 다시 실행해도 경기 id�
 
     python build_core.py          # 전체 시즌 (시즌별로 동시에 처리)
     python build_core.py 2026     # 특정 시즌
+    python build_core.py --force  # 원본이 그대로여도 다시 변환 (변환 코드를 고쳤을 때)
+
+마지막 성공 변환이 그 시즌의 마지막 성공 적재보다 뒤면 원본이 그대로라는 뜻이라 건너뛴다.
 """
 import argparse
 import sys
@@ -285,6 +288,15 @@ def record(conn, season, status, started, rows=None, error=None):
     conn.commit()
 
 
+def up_to_date(conn, season):
+    """마지막 성공 변환이 마지막 성공 적재보다 나중이면 True (ingest_runs의 id는 시간 순서)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT job, MAX(id) FROM ingest_runs WHERE season = %s AND status = 'SUCCESS' "
+                    "AND job IN ('load_raw', %s) GROUP BY job", (season, JOB))
+        last = dict(cur.fetchall())
+    return JOB in last and last[JOB] > last.get("load_raw", 0)
+
+
 PROFILE = False
 RETRYABLE = {1205, 1213}  # 잠금 대기 시간 초과, 교착 상태
 
@@ -327,13 +339,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("seasons", nargs="*", type=int, default=[])
     parser.add_argument("--profile", action="store_true", help="단계별 소요 시간 출력")
+    parser.add_argument("--force", action="store_true", help="원본이 그대로여도 다시 변환")
     args = parser.parse_args()
     PROFILE = args.profile
     conn = connect()
     require_tables(conn, "raw_pitches", "games", "plate_appearances", "pitches", "people")
+    seasons = args.seasons or sorted(SHA256)
+    if not args.force:
+        skipped = [s for s in seasons if up_to_date(conn, s)]
+        for s in skipped:
+            print(f"{s}: 원본이 그대로라 건너뜀")
+        seasons = [s for s in seasons if s not in skipped]
+    if not seasons:
+        sys.exit(0)
     # 선수는 시즌을 가리지 않는 차원이라 먼저 한 번만 갱신한다 (시즌 변환끼리 같은 행을 다투지 않게).
     refresh_people(conn)
-    seasons = args.seasons or sorted(SHA256)
     with ThreadPoolExecutor(len(seasons)) as pool:
         results = list(pool.map(run, seasons))
     sys.exit(0 if all(results) else 1)

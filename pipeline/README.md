@@ -19,6 +19,23 @@ py -3.13 -m venv .venv
 
 시즌별로 나눠 동시에 돌릴 수 있습니다: `load_pitches.py 2023`, `load_pitches.py 2024` ...
 
+### 데이터셋 새 버전 반영 (증분 처리)
+
+```bash
+.venv/Scripts/python update_dataset.py           # 새 버전 확인: 바뀐 시즌 출력 (새 버전이면 종료 코드 10)
+.venv/Scripts/python update_dataset.py --apply   # dataset.lock.json 갱신
+.venv/Scripts/python load_pitches.py             # 파일 해시가 바뀐 시즌만 다시 받아 적재
+.venv/Scripts/python build_core.py               # 새로 적재된 시즌만 변환 (--force: 전부)
+```
+
+- 사용 버전과 시즌별 파일 SHA-256은 `dataset.lock.json` 한 곳에 둡니다. 버전을 바꾸는 일이 커밋으로 남습니다.
+- 새 버전 확인은 Hugging Face API의 파일 목록(파일별 SHA-256)만 읽습니다. 파일을 내려받지 않습니다.
+- 적재는 lock의 해시와 마지막 성공 적재의 해시가 같으면 건너뜁니다.
+- 변환은 그 시즌의 마지막 성공 변환이 마지막 성공 적재보다 나중이면 건너뜁니다(`ingest_runs`).
+- 바뀐 게 없을 때 적재와 변환을 다시 실행하면 합쳐서 약 6초입니다. 이전에는 변환만 1분 49초였습니다.
+- 시즌 파일이 사라지거나 데이터셋 스키마(`schema.yaml`)가 바뀌면 lock을 고치지 않고 멈춥니다. 사람이 확인해야 합니다.
+- 변환 코드를 고쳤을 때는 원본이 그대로라도 `build_core.py --force`로 다시 변환해야 합니다.
+
 ## 1. 원본 적재 (`raw_pitches`)
 
 | 시즌 | 경기 | 투구 행 |
@@ -32,7 +49,7 @@ py -3.13 -m venv .venv
 - **멱등성**: 시즌 단위로 한 트랜잭션에서 지우고 다시 넣습니다. 실패하면 이전 데이터가 남습니다.
 - **검증**: 행 수, 경기 수, 시즌 연도, 타석별 득점 합계 = 최종 점수. 통과해야 커밋합니다.
 - **이력**: 성공과 실패를 `ingest_runs`에 남깁니다.
-- **재현성**: 데이터셋 버전과 파일 SHA-256을 고정했습니다.
+- **재현성**: 데이터셋 버전과 파일 SHA-256을 `dataset.lock.json`에 고정했습니다. 받아 둔 파일이 lock과 다르면 다시 받습니다.
 
 ## 2. 핵심 테이블 변환 (`build_core.py`)
 
