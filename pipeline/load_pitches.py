@@ -16,42 +16,48 @@ from datetime import datetime
 
 import pandas as pd
 
+from dataset import load_lock
 from db import HERE, connect, require_tables
 
-# 데이터셋은 수시로 다시 만들어지므로 버전과 해시를 고정한다.
-REVISION = "e2cd82b064902a4d42de128de6bf9043e62c6d80"
-URL = "https://huggingface.co/datasets/slothman3878/kbo_playbyplay/resolve/{rev}/v0/kbo_pbp_{season}.parquet"
-SHA256 = {
-    2023: "2e2cbd28aaf4d39bfa1581be53f59bcf8525a11309468940b821182e46587bb6",
-    2024: "48adc9682c10b17dfb525aba53e2d61278631cd63bc93bb7df2ae3999681b01c",
-    2025: "5f6204ca1370347ab562b1c56a9d58fcb0774c1118ac65f611ffef29c6d09f78",
-    2026: "ca2efc272878aa39310961861bed9ec18e93b003815c113558b5bc488af83193",
-}
+# 데이터셋은 수시로 다시 만들어지므로 버전과 파일 해시를 dataset.lock.json에 고정한다.
+# 새 버전으로 바꾸는 건 update_dataset.py --apply (lock 파일 변경이 커밋으로 남는다).
+_LOCK = load_lock()
+REVISION = _LOCK["revision"]
+SHA256 = _LOCK["seasons"]
+URL = "https://huggingface.co/datasets/{repo}/resolve/{rev}/v0/kbo_pbp_{season}.parquet"
 GAMES_PER_SEASON = 720
 JOB = "load_raw"
 BATCH = 2000
 
 
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def download(season, path):
+    url = URL.format(repo=_LOCK["repo"], rev=REVISION, season=season)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as res:
+                body = res.read()
+            break
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+    path.parent.mkdir(exist_ok=True)
+    part = path.with_suffix(".part")
+    part.write_bytes(body)
+    part.replace(path)
+
+
 def fetch(season):
+    """받아 둔 파일이 lock의 해시와 다르면(데이터셋 새 버전) 다시 받는다."""
     path = HERE / "data" / f"kbo_pbp_{season}.parquet"
-    if not path.exists():
-        path.parent.mkdir(exist_ok=True)
-        url = URL.format(rev=REVISION, season=season)
-        for attempt in range(3):
-            try:
-                with urllib.request.urlopen(url, timeout=60) as res:
-                    body = res.read()
-                break
-            except OSError:
-                if attempt == 2:
-                    raise
-                time.sleep(2 ** attempt)
-        part = path.with_suffix(".part")
-        part.write_bytes(body)
-        part.replace(path)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != SHA256[season]:
-        raise ValueError(f"{path.name} 해시 불일치: 파일을 지우고 다시 받으세요")
+    if not path.exists() or sha256(path) != SHA256[season]:
+        download(season, path)
+    if sha256(path) != SHA256[season]:
+        raise ValueError(f"{path.name} 해시 불일치: 받은 파일이 dataset.lock.json과 다릅니다")
     return path
 
 

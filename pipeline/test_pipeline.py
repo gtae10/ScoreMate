@@ -178,3 +178,85 @@ def test_조회_인덱스를_써도_안_써도_결과가_같다(conn, sample):
             cur.execute(bq.without_v4(sql), p)
             assert cur.fetchall() == with_index, name
             assert with_index, f"{name}: 비교할 결과가 비어 있음"
+
+
+# ---- 데이터셋 버전 관리와 증분 처리 ----
+import dataset
+import update_dataset
+
+LOCK = {"repo": "r/d", "revision": "a" * 40, "schema_oid": "s1", "seasons": {2025: "h25", 2026: "h26"}}
+
+
+def fake_hub(revision, files, schema="s1"):
+    """Hugging Face API 응답을 흉내 낸다 (네트워크 없이)."""
+    def get(url):
+        if url.endswith("/v0"):
+            return [{"path": f"v0/kbo_pbp_{s}.parquet", "lfs": {"oid": h}} for s, h in files.items()] + \
+                   [{"path": "v0/schema.yaml", "oid": schema}]
+        return {"sha": revision}
+    return get
+
+
+@pytest.fixture()
+def lock_file(tmp_path, monkeypatch):
+    path = tmp_path / "dataset.lock.json"
+    dataset.save_lock(LOCK, path)
+    monkeypatch.setattr(update_dataset, "load_lock", lambda: dataset.load_lock(path))
+    monkeypatch.setattr(update_dataset, "save_lock", lambda lock: dataset.save_lock(lock, path))
+    return path
+
+
+def test_lock은_시즌별로_추가_변경_삭제를_구분한다():
+    d = dataset.diff(LOCK, {2025: "h25", 2026: "new", 2027: "h27"}, "s1")
+    assert (d["added"], d["changed"], d["removed"], d["schema_changed"]) == ([2027], [2026], [], False)
+    assert dataset.diff(LOCK, {2026: "h26"}, "s2")["removed"] == [2025]
+    assert dataset.diff({**LOCK, "schema_oid": None}, LOCK["seasons"], "s2")["schema_changed"] is False
+
+
+def test_새_버전은_확인만_하고_apply일_때만_lock을_바꾼다(lock_file):
+    hub = fake_hub("b" * 40, {2025: "h25", 2026: "new"})
+    assert update_dataset.main([], get=hub) == update_dataset.NEW_VERSION
+    assert dataset.load_lock(lock_file)["seasons"][2026] == "h26"
+    assert update_dataset.main(["--apply"], get=hub) == 0
+    lock = dataset.load_lock(lock_file)
+    assert (lock["revision"], lock["seasons"]) == ("b" * 40, {2025: "h25", 2026: "new"})
+    assert update_dataset.main([], get=hub) == 0  # 이제 최신
+
+
+def test_시즌이_사라지거나_스키마가_바뀌면_lock을_바꾸지_않는다(lock_file):
+    before = lock_file.read_text(encoding="utf-8")
+    assert update_dataset.main(["--apply"], get=fake_hub("b" * 40, {2026: "h26"})) == 1
+    assert update_dataset.main(["--apply"], get=fake_hub("b" * 40, LOCK["seasons"], schema="s2")) == 1
+    assert lock_file.read_text(encoding="utf-8") == before
+
+
+def test_받아_둔_파일이_lock과_다르면_다시_받는다(tmp_path, monkeypatch):
+    import hashlib
+    body = b"new-file"
+    monkeypatch.setattr(lp, "HERE", tmp_path)
+    monkeypatch.setattr(lp, "SHA256", {2026: hashlib.sha256(body).hexdigest()})
+    calls = []
+    monkeypatch.setattr(lp, "download", lambda s, p: (calls.append(s), p.write_bytes(body)))
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "kbo_pbp_2026.parquet").write_bytes(b"old-file")
+    assert lp.fetch(2026).read_bytes() == body and calls == [2026]
+    lp.fetch(2026)
+    assert calls == [2026]  # 해시가 맞으면 다시 받지 않는다
+    monkeypatch.setattr(lp, "download", lambda s, p: p.write_bytes(b"corrupt"))
+    monkeypatch.setattr(lp, "SHA256", {2026: "0" * 64})
+    with pytest.raises(ValueError, match="해시 불일치"):
+        lp.fetch(2026)
+
+
+def test_원본이_그대로면_변환을_건너뛰고_다시_적재하면_변환한다(conn):
+    now = pd.Timestamp.now().to_pydatetime()
+    assert not build_core.up_to_date(conn, SEASON)          # 변환한 적 없음
+    lp.record(conn, SEASON, "SUCCESS", now, rows=1)
+    assert not build_core.up_to_date(conn, SEASON)          # 적재만 됨
+    build_core.record(conn, SEASON, "SUCCESS", now, rows=1)
+    assert build_core.up_to_date(conn, SEASON)              # 적재 뒤에 변환됨
+    build_core.record(conn, SEASON, "FAILED", now, error="x")
+    assert build_core.up_to_date(conn, SEASON)              # 실패한 시도는 성공 기록을 지우지 않는다
+    lp.record(conn, SEASON, "SUCCESS", now, rows=1)
+    assert not build_core.up_to_date(conn, SEASON)          # 새로 적재됨
+    assert not build_core.up_to_date(conn, SEASON + 1)      # 다른 시즌과 섞이지 않는다

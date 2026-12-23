@@ -1,5 +1,7 @@
 # KBO Data Lab ⚾
 
+[![CI](https://github.com/gtae10/kbo-data-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/gtae10/kbo-data-lab/actions/workflows/ci.yml)
+
 KBO(한국프로야구) 투구 단위 공개 데이터를 **적재 → 정규화 → 검증 → 튜닝**하는 데이터 엔지니어링 프로젝트입니다.
 웹 화면에서는 그 결과로 경기 기록과 승리 확률 분석을 보여 줍니다(부가 기능).
 
@@ -17,6 +19,8 @@ KBO(한국프로야구) 투구 단위 공개 데이터를 **적재 → 정규화
 | 튜닝 | 투수 구종 분포 조회 150.7 → 16.1 ms, 전체 변환 3분 11초 → 1분 49초 ([상세](docs/query-tuning.md)) |
 | 모델 | 승리 확률(로지스틱): 2026 테스트 log loss 0.465, AUC 0.855. 점수 차만 쓴 기준보다 나음 |
 | 스키마 관리 | Flyway V1~V5. 빈 DB에 전부 적용해 엔티티와 맞는지 테스트 |
+| 증분 처리 | 데이터셋 버전을 lock 파일로 고정하고, 바뀐 시즌만 다시 적재·변환. 바뀐 게 없으면 약 6초 |
+| CI | push마다 GitHub Actions가 같은 docker-compose로 MySQL을 띄워 Java·Python 테스트 실행 |
 
 ## 데이터 흐름
 
@@ -155,6 +159,7 @@ src/main/java/kbodatalab/
 cd pipeline && .venv/Scripts/python -m pytest   # Python: 적재 멱등성, 잘못된 데이터 거부, 변환 검증, 모델
 ```
 DB 테스트는 임시 DB를 만들었다가 지우므로 개발 DB를 건드리지 않습니다.
+GitHub Actions(`.github/workflows/ci.yml`)가 push마다 빈 MySQL에서 두 테스트를 모두 돌립니다. 비밀번호는 실행마다 새로 만들어 씁니다.
 실제 KBO 사이트에 요청하는 크롤러 테스트는 `@Tag("manual")`로 기본 실행에서 빠져 있고, KBO 승인 전에는 실행하지 않습니다.
 
 ## 다음 할 일

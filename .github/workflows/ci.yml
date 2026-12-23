@@ -1,0 +1,67 @@
+name: CI
+
+# 혼자 쓰는 저장소라 모든 브랜치 push에서 돌린다 (PR 전에도 결과를 보려고).
+on:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # 로컬과 같은 docker-compose.yml로 MySQL을 띄운다. 비밀번호는 실행마다 새로 만들어 쓰고 버린다.
+      - name: MySQL 시작
+        run: |
+          for name in DB_PASSWORD DB_ROOT_PASSWORD; do
+            value=$(openssl rand -hex 16)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          echo "DB_URL=jdbc:mysql://127.0.0.1:3307/kbodatalab?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul" >> "$GITHUB_ENV"
+          echo "DB_USERNAME=kbodatalab" >> "$GITHUB_ENV"
+      - run: docker compose up -d --wait db
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      # 네트워크가 필요한 KBO 사이트 테스트(@Tag("manual"))는 build.gradle에서 기본으로 빠진다.
+      - name: Java 테스트
+        run: ./gradlew test --console=plain
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -r pipeline/requirements.txt
+
+      # 테스트가 쓰는 공개 데이터셋 파일. lock 파일이 바뀔 때만 다시 받는다.
+      - uses: actions/cache@v4
+        with:
+          path: pipeline/data
+          key: dataset-${{ hashFiles('pipeline/dataset.lock.json') }}
+      - name: Python 테스트
+        working-directory: pipeline
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -q
+
+      - name: 테스트 결과 보관
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: build/reports/tests/test
+          retention-days: 7
