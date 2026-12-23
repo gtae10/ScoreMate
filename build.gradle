@@ -28,6 +28,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     runtimeOnly 'com.mysql:mysql-connector-j'
 
+    // 스키마 버전 관리 (src/main/resources/db/migration)
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-mysql'
+
     // JSON 파싱 (KBO 일정 API 응답 처리용)
     implementation 'com.fasterxml.jackson.core:jackson-databind'
 

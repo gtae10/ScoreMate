@@ -5,6 +5,7 @@ import ScoreMate.ScoreMate.domain.match.League;
 import ScoreMate.ScoreMate.domain.match.Match;
 import ScoreMate.ScoreMate.domain.match.MatchRepository;
 import ScoreMate.ScoreMate.domain.match.MatchService;
+import ScoreMate.ScoreMate.domain.team.TeamRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -44,6 +45,9 @@ class LiveBoxIntegrationTest {
     @Autowired
     private MatchRepository matchRepository;
 
+    @Autowired
+    private TeamRepository teamRepository;
+
     private Long matchId;
 
     @AfterEach
@@ -60,8 +64,8 @@ class LiveBoxIntegrationTest {
         String externalId = "livebox-test-" + System.nanoTime();
         Match match = matchRepository.save(Match.builder()
                 .league(League.KBO)
-                .homeTeam("두산")
-                .awayTeam("키움")
+                .homeTeam(teamRepository.findByLeagueAndName(League.KBO, "두산").orElseThrow())
+                .awayTeam(teamRepository.findByLeagueAndName(League.KBO, "키움").orElseThrow())
                 .matchDate(LocalDateTime.now())
                 .externalId(externalId)
                 .build());

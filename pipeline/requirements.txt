@@ -1,0 +1,6 @@
+pandas==3.1.2
+pyarrow==26.0.1
+PyMySQL==1.2.4
+cryptography==51.0.1
+scikit-learn==1.10.0
+pytest==9.2.0

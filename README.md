@@ -65,17 +65,9 @@ KBO 공식 사이트(koreabaseball.com)가 페이지마다 데이터를 내려�
 
 ### 1. 사전 준비
 - Java 17
-- MySQL 8
+- Docker Desktop (MySQL 8.4 컨테이너용)
 
-### 2. DB 준비
-```sql
-CREATE DATABASE scoremate CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'scoremate'@'%' IDENTIFIED BY '원하는비밀번호';
-GRANT ALL PRIVILEGES ON scoremate.* TO 'scoremate'@'%';
-FLUSH PRIVILEGES;
-```
-
-### 3. 환경변수 설정 (.env)
+### 2. 환경변수 설정 (.env)
 DB 비밀번호, JWT 시크릿 같은 민감정보는 설정 파일에 평문으로 두지 않고 환경변수로 주입합니다.
 `.env.example`을 복사해서 `.env`로 만들고 실제 값을 채워주세요.
 
@@ -87,25 +79,58 @@ cp .env.example .env
 |---|---|
 | `DB_URL` | MySQL 접속 URL (로컬 기본값 예시가 이미 채워져 있음) |
 | `DB_USERNAME` | MySQL 사용자명 |
-| `DB_PASSWORD` | MySQL 비밀번호 (2번에서 만든 값) |
+| `DB_PASSWORD` | MySQL 비밀번호 (직접 정한 값, DB를 처음 띄울 때 적용됨) |
+| `DB_ROOT_PASSWORD` | Docker MySQL root 비밀번호 (직접 정한 값) |
 | `JWT_SECRET` | JWT 서명 시크릿 (최소 32바이트 이상의 무작위 문자열) |
 
 `.env`는 `.gitignore`에 등록되어 있어 커밋되지 않습니다. [spring-dotenv](https://github.com/paulschwarz/spring-dotenv)
 라이브러리가 앱/테스트 실행 시 `.env`를 자동으로 읽어 환경변수로 주입해주므로 별도 실행 설정이 필요 없습니다.
 
-### 4. 실행
+### 3. DB 실행 (Docker)
+```bash
+docker compose up -d --wait
+```
+MySQL이 `127.0.0.1:3307`에 뜨고, `scoremate` DB와 계정은 `.env` 값으로 자동 생성됩니다.
+데이터는 Docker 볼륨에 남습니다.
+
+### 4. DB 스키마 적용
+스키마는 Flyway 마이그레이션(`src/main/resources/db/migration`)으로 관리합니다. 앱을 실행하면 자동으로
+적용되고, 서버 없이 적용만 하고 끝내려면:
+```bash
+./gradlew bootRun --args='--spring.main.web-application-type=none'
+```
+설계 근거는 [docs/schema-design.md](docs/schema-design.md)에, 쿼리 튜닝과 인덱스 설계는 [docs/query-tuning.md](docs/query-tuning.md)에 있습니다.
+
+### 5. 실행
 ```bash
 ./gradlew bootRun
 ```
 `http://localhost:8080` 접속.
 
-앱이 시작되면 자동으로:
-- 이전에 잘못 쌓인 중복 경기 데이터 정리
-- 오늘 경기 일정 채우기
-- (선택) `application.yml`에 `app.startup-sync.enabled: true`를 추가하면 시즌 전체 데이터까지 자동 백필
+**KBO 크롤러는 기본으로 꺼져 있습니다.** KBO 사이트의 robots.txt가 사전 승인 없는 자동 수집을
+금지하기 때문입니다(2026-12-20 확인). KBO의 승인을 받은 경우에만 환경변수
+`APP_CRAWLER_ENABLED=true`로 켜세요. 과거 경기 데이터는 공개 데이터셋을 씁니다
+([pipeline/README.md](pipeline/README.md)).
 
-이후 새벽 시간대에 순위표/선수 기록/로스터가 자동으로 갱신되고, 진행중인 경기는 30초 주기로
-실시간에 가깝게 업데이트됩니다.
+### 6. DB 백업과 다른 PC로 옮기기
+
+Docker 볼륨의 데이터는 이 PC에만 있습니다. 다른 PC에서는 두 가지로 데이터를 맞춥니다.
+
+- **데이터셋에서 온 데이터**(경기 기록, 타석, 투구): `pipeline/`의 적재·변환을 다시 실행하면 똑같이 만들어집니다.
+- **다시 만들 수 없는 앱 데이터**(순위표, 회원, 예측, 모임): 백업 파일로 옮깁니다.
+
+```bash
+python scripts/db_backup.py backup          # 앱 데이터만 (약 0.1MB)
+python scripts/db_backup.py backup --all    # DB 전체 (약 100MB, 백업 약 1분, 복원 약 2분 30초)
+python scripts/db_backup.py restore backups/<파일>.sql.gz [--database 이름] [--yes]
+```
+
+- 백업 파일은 `backups/`에 저장되며, 이 폴더는 git에 올라가지 않습니다. 회원 정보가 들어갈 수 있으니 공개 저장소에 올리지 말고 USB나 개인 클라우드 드라이브로 옮기세요.
+- 앱 데이터 복원 순서 (다른 PC): `docker compose up -d` → 스키마 적용(4번) → `restore` → `pipeline`의 `load_pitches.py`, `build_core.py`
+- 안전장치:
+  - 앱 데이터는 비어 있는 DB에만 복원합니다.
+  - 전체 복원은 기존 DB를 지우므로 `--yes`가 있어야 합니다.
+  - 복원한 뒤 테이블별 행 수가 백업할 때와 같은지 확인합니다.
 
 ## API
 

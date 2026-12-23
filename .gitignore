@@ -40,3 +40,13 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### 데이터 파이프라인 (Python) ###
+pipeline/.venv/
+pipeline/data/
+pipeline/artifacts/*.joblib
+__pycache__/
+.pytest_cache/
+
+# DB 백업 (회원 정보가 들어갈 수 있음)
+backups/

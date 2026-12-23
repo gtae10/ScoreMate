@@ -24,8 +24,7 @@ import java.util.List;
  * 그리고 각 팀의 .today-pitcher 안에 실제 선발투수 "이름"이 텍스트로 있다
  * (span.before에 "선"이라는 배지 글자가 별도로 있어서, 그 부분은 제외하고 이름만 뽑는다).
  *
- * robots.txt 확인 결과 /Schedule/ 경로는 막혀있지 않다 (Disallow는 /Common/, /Help/,
- * /Member/, /ws/ 뿐).
+ * robots.txt가 전체 경로의 자동 수집을 금지한다 (2026-12-20 확인). KBO 승인 전에는 쓰지 않는다.
  */
 @Slf4j
 @Component

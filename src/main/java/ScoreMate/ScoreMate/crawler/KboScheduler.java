@@ -11,6 +11,7 @@ import ScoreMate.ScoreMate.dto.response.MatchResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -23,11 +24,16 @@ import java.util.List;
 
 /**
  * 매일 정해진 시각에 KBO 데이터(경기 일정/결과, 순위표, 선수 기록)를 크롤링해 DB에 반영한다.
+ *
+ * 기본은 꺼져 있다. KBO 사이트 robots.txt가 전체 경로(Disallow: /)와 사전 승인 없는 자동 수집을
+ * 금지하므로(2026-12-20 확인), KBO 승인을 받은 뒤에만 app.crawler.enabled=true로 켠다.
+ *
  * cron 표현식은 서버 부하를 고려해 하루 1~2회 정도로 시작 (필요시 조정).
  * 순서는 일정(경기 결과) → 순위표 → 선수 기록 순으로, 서로 겹치지 않게 시간을 조금씩 띄워뒀다.
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(name = "app.crawler.enabled", havingValue = "true")
 @RequiredArgsConstructor
 public class KboScheduler {
 
@@ -77,8 +83,6 @@ public class KboScheduler {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
-        matchService.deduplicateMatches();
-
         LocalDate today = LocalDate.now();
         List<CrawledMatchDto> thisMonth = kboCrawler.crawlByMonth(today.getYear(), today.getMonthValue());
         matchService.syncCrawledMatches(League.KBO, thisMonth);
@@ -132,7 +136,7 @@ public class KboScheduler {
      *
      * KBO 서버가 우리한테 변경을 push해주는 게 아니라 우리가 계속 다시 물어보는(polling)
      * 방식이라 완전한 실시간은 아니다. 너무 잦은 요청은 서버에 부담을 주는 행위라
-     * (지금까지 크롤러 전반에서 지켜온 원칙 — robots.txt 준수, 과도한 요청 자제),
+     * (과도한 요청 자제),
      * 사람이 스코어보드를 새로고침하는 정도의 빈도(10초)로 절충했다.
      */
     @Scheduled(fixedRate = 10 * 1000)

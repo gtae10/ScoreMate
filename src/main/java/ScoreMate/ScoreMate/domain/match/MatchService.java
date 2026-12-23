@@ -2,6 +2,8 @@ package ScoreMate.ScoreMate.domain.match;
 
 import ScoreMate.ScoreMate.crawler.LiveBoxCrawler;
 import ScoreMate.ScoreMate.crawler.dto.CrawledMatchDto;
+import ScoreMate.ScoreMate.domain.team.Team;
+import ScoreMate.ScoreMate.domain.team.TeamRepository;
 import ScoreMate.ScoreMate.dto.response.LiveBoxResponse;
 import ScoreMate.ScoreMate.dto.response.MatchResponse;
 import ScoreMate.ScoreMate.exception.CustomException;
@@ -11,10 +13,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -23,6 +25,7 @@ import java.util.stream.Collectors;
 public class MatchService {
 
     private final MatchRepository matchRepository;
+    private final TeamRepository teamRepository;
 
     public List<MatchResponse> getMatchesByLeagueAndDate(League league, LocalDate date) {
         return matchRepository.findByLeagueAndDate(league, date).stream()
@@ -50,21 +53,20 @@ public class MatchService {
 
     /**
      * 크롤러가 수집한 경기 목록을 DB에 반영한다.
-     * externalId 기준으로 신규 저장 / 기존 결과 업데이트를 나눈다.
+     * 크롤러 id(externalId)로 먼저 찾고, 없으면 경기 자연키(리그+날짜+홈팀+더블헤더 0)로 찾는다.
+     * 데이터셋에서 이미 들어온 같은 경기가 있으면 새로 만들지 않고 그 행에 합친다.
      */
     @Transactional
     public void syncCrawledMatches(League league, List<CrawledMatchDto> crawledMatches) {
+        Map<String, Optional<Team>> teams = new HashMap<>();
         for (CrawledMatchDto dto : crawledMatches) {
-            Match match = matchRepository.findByExternalId(dto.externalId())
-                    .orElseGet(() -> matchRepository.save(
-                            Match.builder()
-                                    .league(league)
-                                    .homeTeam(dto.homeTeam())
-                                    .awayTeam(dto.awayTeam())
-                                    .matchDate(dto.matchDate())
-                                    .externalId(dto.externalId())
-                                    .build()
-                    ));
+            Optional<Team> home = teams.computeIfAbsent(dto.homeTeam(), n -> teamRepository.findByLeagueAndName(league, n));
+            Optional<Team> away = teams.computeIfAbsent(dto.awayTeam(), n -> teamRepository.findByLeagueAndName(league, n));
+            if (home.isEmpty() || away.isEmpty()) {
+                log.warn("모르는 구단이라 건너뜀 - {} vs {}", dto.awayTeam(), dto.homeTeam());
+                continue;
+            }
+            Match match = findOrCreate(league, dto, home.get(), away.get());
 
             match.updateStadium(dto.stadium());
             match.updatePitchers(dto.winPitcher(), dto.losePitcher());
@@ -82,6 +84,26 @@ public class MatchService {
             }
         }
         log.info("경기 데이터 동기화 완료 - league: {}, 건수: {}", league, crawledMatches.size());
+    }
+
+    private Match findOrCreate(League league, CrawledMatchDto dto, Team home, Team away) {
+        Optional<Match> byExternalId = matchRepository.findByExternalId(dto.externalId());
+        if (byExternalId.isPresent()) {
+            return byExternalId.get();
+        }
+        Optional<Match> sameGame = matchRepository.findByLeagueAndGameDateAndHomeAndDoubleheaderNo(
+                league, dto.matchDate().toLocalDate(), home, 0);
+        if (sameGame.isPresent()) {
+            sameGame.get().assignExternalId(dto.externalId());
+            return sameGame.get();
+        }
+        return matchRepository.save(Match.builder()
+                .league(league)
+                .homeTeam(home)
+                .awayTeam(away)
+                .matchDate(dto.matchDate())
+                .externalId(dto.externalId())
+                .build());
     }
 
     /**
@@ -120,52 +142,5 @@ public class MatchService {
                 state.thirdBase(), state.shortstop(), state.leftFielder(),
                 state.centerFielder(), state.rightFielder()
         ));
-    }
-
-    /**
-     * externalId 형식이 바뀌면서(gameId 기반 → 날짜_홈팀_원정팀 기반) 예전에 이미
-     * 중복 저장돼버린 경기들을 자동으로 정리한다. 같은 리그+날짜+홈팀+원정팀 조합이
-     * 여러 행으로 있으면, 가장 진행 상태가 앞선(종료 > 진행중 > 취소 > 예정) 것 하나만
-     * 남기고 나머지는 지운다 (동점이면 가장 최근에 갱신된 것을 남김).
-     */
-    @Transactional
-    public void deduplicateMatches() {
-        List<Match> all = matchRepository.findAll();
-
-        Map<String, List<Match>> grouped = all.stream()
-                .collect(Collectors.groupingBy(m ->
-                        m.getLeague() + "_" + m.getMatchDate().toLocalDate() + "_" + m.getHomeTeam() + "_" + m.getAwayTeam()
-                ));
-
-        int removed = 0;
-        for (List<Match> group : grouped.values()) {
-            if (group.size() <= 1) {
-                continue;
-            }
-            Match keep = group.stream()
-                    .max(Comparator.<Match>comparingInt(m -> statusPriority(m.getStatus()))
-                            .thenComparing(Match::getUpdatedAt))
-                    .orElseThrow();
-
-            List<Match> toRemove = group.stream()
-                    .filter(m -> !m.getId().equals(keep.getId()))
-                    .toList();
-            matchRepository.deleteAll(toRemove);
-            removed += toRemove.size();
-        }
-
-        if (removed > 0) {
-            log.info("중복 경기 정리 완료 - 삭제된 행: {}", removed);
-        }
-    }
-
-    private int statusPriority(Match.MatchStatus status) {
-        return switch (status) {
-            case FINISHED -> 4;
-            case LIVE -> 3;
-            case CANCELLED -> 2;
-            case POSTPONED -> 1;
-            case SCHEDULED -> 0;
-        };
     }
 }
