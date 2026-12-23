@@ -440,3 +440,12 @@ def test_성질_검사는_상식을_어기는_모델을_잡는다():
     bad, _ = property_checks(LeadModel(sign_outs=-1))
     assert bad["아웃↑ → 공격팀 불리"]["위반"] == bad["아웃↑ → 공격팀 불리"]["비교"]
     assert bad["점수 차↑ → 홈 승률↑"]["위반"] == 0
+
+
+def test_보정_기울기는_확률_크기가_맞으면_1_신중하면_1보다_크다():
+    from validate_models import calibration_slope
+    rng = np.random.default_rng(0)
+    z = rng.normal(0, 1, 20000)
+    y = (rng.random(20000) < 1 / (1 + np.exp(-z))).astype(float)
+    assert abs(calibration_slope(y, 1 / (1 + np.exp(-z))) - 1) < 0.1
+    assert calibration_slope(y, 1 / (1 + np.exp(-z / 2))) > 1.8   # 확률을 반으로 줄인(신중한) 예측

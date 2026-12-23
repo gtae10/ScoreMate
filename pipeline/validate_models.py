@@ -5,6 +5,9 @@
 3. Elo와 실제 성적: 시즌 끝 Elo 순서 vs 그 시즌 실제 승률 순서 (순위 상관)
 4. 경기 중 모델의 시즌별 평가: 2023~2024로 학습해 2025를 처음 보는 시즌으로 평가
 5. 독립된 방법과 비교: 같은 데이터로 만든 마르코프 모델(득점 분포를 이어 붙임)과 얼마나 다른지
+6. Elo 팀별 승수: 경기 전 예측을 더한 "기대 승수"와 실제 승수. 실제 순위로 정렬하면 상위 팀이 +로 나오는 건
+   정렬 때문에 당연하므로, 그 대신 (a) 차이가 우연(이항 분포)보다 큰지 (b) 전반기 차이가 후반기에도 이어지는지
+   (c) 보정 기울기(1보다 크면 확률이 너무 신중)를 본다
 
     python validate_models.py
 """
@@ -85,6 +88,51 @@ def elo_vs_record(conn):
     return out
 
 
+def calibration_slope(y, p, steps=25):
+    """y ~ a + b * logit(p) 로지스틱 회귀의 기울기 b (뉴턴법). 1이면 확률 크기가 맞고, 1보다 크면 너무 신중하다."""
+    x = np.column_stack([np.ones(len(p)), np.log(p / (1 - p))])
+    w = np.zeros(2)
+    for _ in range(steps):
+        q = 1 / (1 + np.exp(-x @ w))
+        w += np.linalg.solve(x.T @ (x * (q * (1 - q))[:, None]), x.T @ (y - q))
+    return float(w[1])
+
+
+def team_wins(conn, params=None):
+    params = params or dict(k=4, home_adv=10, carry=0.67)
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, name FROM teams")
+        names = dict(cur.fetchall())
+    d = pr.elo(pr.load_games(conn), **params)
+    d = d[d.home_score != d.away_score].sort_values(["game_date", "id"])
+    y = (d.home_score > d.away_score).astype(float)
+    p = d.home_win_prob
+    side = pd.concat([pd.DataFrame({"season": d.season, "team": d.home_team_id, "win": y, "exp": p, "order": range(len(d))}),
+                      pd.DataFrame({"season": d.season, "team": d.away_team_id, "win": 1 - y, "exp": 1 - p, "order": range(len(d))})])
+    side = side.sort_values("order").assign(var=lambda t: t.exp * (1 - t.exp), gap=lambda t: t.win - t.exp)
+    side["n"] = side.groupby(["season", "team"]).cumcount()
+    tot = side.groupby(["season", "team"]).agg(games=("win", "size"), wins=("win", "sum"), exp=("exp", "sum"),
+                                               gap=("gap", "sum"), var=("var", "sum"))
+    z = tot.gap / np.sqrt(tot["var"])
+    half = side.assign(h=np.where(side.n < 72, "first", "second")).groupby(["season", "team", "h"]).gap.sum().unstack()
+    table = {}
+    for season, t in tot.groupby(level=0):
+        rows = t.droplevel(0).assign(pct=lambda r: r.wins / r.games).sort_values("pct", ascending=False)
+        table[int(season)] = [{"팀": names[i], "실제_승": int(r.wins), "기대_승": round(r.exp, 1), "차이": round(r.gap, 1),
+                               "z": round(z[(season, i)], 2)} for i, r in rows.iterrows()]
+    ds = d.season.to_numpy()
+    return {
+        "팀별": table,
+        "차이_표준편차_승": round(float(tot.gap.std()), 1),
+        "우연만으로_기대되는_표준편차_승": round(float(np.sqrt(tot["var"]).mean()), 1),
+        "표준화_차이_분산(1이면_우연_수준)": round(float(z.var()), 2),
+        "z_2_넘는_팀시즌": f"{int((z.abs() > 2).sum())}개 / {len(z)}개 (우연 기대 {len(z) * 0.0455:.1f}개)",
+        "전반기_후반기_차이_상관": round(float(np.corrcoef(half["first"], half["second"])[0, 1]), 2),
+        "보정_기울기": {int(s): round(calibration_slope(y.to_numpy()[ds == s], p.to_numpy()[ds == s]), 2)
+                    for s in np.unique(ds)},
+    }
+
+
 def ingame_season_eval(df):
     """2023~2024로 학습해 2025를 평가 (모델 종류는 2026 평가 때 고른 로지스틱 그대로)."""
     model = dict(candidates())["logistic"]
@@ -124,6 +172,7 @@ def main():
         "3_Elo_vs_실제_승률": elo_vs_record(conn),
         "4_경기중_시즌별_평가": ingame_season_eval(df),
         "5_마르코프_모델과_비교_2026": markov_agreement(df, model),
+        "6_Elo_팀별_승수": team_wins(conn),
     }
     (HERE / "artifacts" / "validation.json").write_text(json.dumps(result, indent=1, ensure_ascii=False, default=float),
                                                         encoding="utf-8")
