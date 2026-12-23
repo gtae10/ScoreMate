@@ -19,6 +19,7 @@ KBO(한국프로야구) 투구 단위 공개 데이터를 **적재 → 정규화
 | 튜닝 | 투수 구종 분포 조회 150.7 → 16.1 ms, 전체 변환 3분 11초 → 1분 49초 ([상세](docs/query-tuning.md)) |
 | 모델 | 승리 확률(로지스틱): 2026 테스트 log loss 0.465, AUC 0.855. 점수 차만 쓴 기준보다 나음 |
 | 스키마 관리 | Flyway V1~V5. 빈 DB에 전부 적용해 엔티티와 맞는지 테스트 |
+| 예측 | 경기 전 Elo: 적중률 2025 54.3%, 2026 56.3%. 기준보다 조금 나은 수준이고 확실한 개선은 2026 하나 ([채점](docs/predictions.md)). 저장값에서 지표를 다시 계산해 검증. 경기 상세에 승리 확률 곡선 |
 | 집계 계층 | 시즌별 타자·투수 기록, 득점 기대값 표(RE24), 구종 평균. 원본에서 따로 계산한 값과 선수·칸 단위로 대조 |
 | 증분 처리 | 데이터셋 버전을 lock 파일로 고정하고, 바뀐 시즌만 다시 적재·변환. 바뀐 게 없으면 약 6초 |
 | CI | push마다 GitHub Actions가 같은 docker-compose로 MySQL을 띄워 Java·Python 테스트 실행 |
@@ -35,6 +36,7 @@ raw_pitches (원본 그대로)
 people · games · plate_appearances · pitches (+ 코드 테이블)
    ├─▶ pipeline/build_aggregates.py 시즌 기록·득점 기대값·구종 평균 + 원본과 대조 검증
    ├─▶ pipeline/train_win_prob.py   승리 확률 모델 (시간순 교차 검증)
+   ├─▶ pipeline/predictions.py      경기 전 Elo 예측 + 타석별 승리 확률 저장, 버전별 채점
    └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판), 순위, 선수
 ```
 
@@ -124,6 +126,7 @@ python scripts/db_backup.py restore backups/<파일>.sql.gz [--database 이름] 
 - [docs/query-tuning.md](docs/query-tuning.md): 쿼리 튜닝과 인덱스 설계 (문제·원인·해결·수치, 넣지 않은 것 포함)
 - [pipeline/README.md](pipeline/README.md): 적재·변환·모델 실행 방법과 지표
 - [docs/removals-2026-12.md](docs/removals-2026-12.md): 방향 전환 때 지운 것과 근거
+- [docs/predictions.md](docs/predictions.md): 경기 전·경기 중 예측과 채점
 
 ## 구조
 

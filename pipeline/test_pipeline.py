@@ -328,3 +328,115 @@ def test_타석_결과_없이_투구만_한_투수도_투구_수가_남는다(co
     assert build_all(conn, swapped)
     assert query(conn, "SELECT s.bf, s.pitches FROM season_pitching s JOIN people p ON p.id = s.pitcher_id "
                        "WHERE p.source_id = 'RELIEF1'") == ((0, 1),)
+
+
+# ---- 예측 (경기 전 Elo, 경기 중 타석별) ----
+import predictions as pr
+
+
+def games_frame(rows):
+    """(날짜, 홈, 원정, 홈 점수, 원정 점수) → elo 입력 형식."""
+    return pd.DataFrame([dict(id=i + 1, season=int(d[:4]), game_date=pd.Timestamp(d).date(), home_team_id=h,
+                              away_team_id=a, home_score=hs, away_score=as_)
+                         for i, (d, h, a, hs, as_) in enumerate(rows)])
+
+
+def test_elo는_그날_이전_결과만_쓴다():
+    rows = [("2025-04-01", 1, 2, 5, 0), ("2025-04-02", 1, 2, 3, 1), ("2025-04-02", 2, 1, 2, 1),
+            ("2025-04-03", 1, 2, 1, 0)]
+    base = pr.elo(games_frame(rows), k=10, home_adv=0, carry=1)
+    flipped = rows.copy()
+    flipped[1] = ("2025-04-02", 1, 2, 0, 9)  # 4/2 첫 경기 결과를 뒤집는다
+    other = pr.elo(games_frame(flipped), k=10, home_adv=0, carry=1)
+    # 같은 날(더블헤더 포함)과 그 이전 예측은 그대로, 다음 날부터만 달라진다
+    assert other.home_win_prob[:3].tolist() == base.home_win_prob[:3].tolist()
+    assert other.home_win_prob[3] < base.home_win_prob[3]
+    assert base.home_win_prob[0] == pytest.approx(0.5)
+
+
+def test_elo_홈_이점과_시즌_사이_평균_회귀():
+    g = pr.elo(games_frame([("2024-09-01", 1, 2, 9, 0), ("2025-04-01", 1, 2, 1, 0)]), k=40, home_adv=35, carry=0.5)
+    assert g.home_win_prob[0] == pytest.approx(1 / (1 + 10 ** (-35 / 400)))
+    after = 1500 + 40 * (1 - g.home_win_prob[0])          # 첫 경기 뒤 홈팀 점수
+    assert g.home_rating[1] == pytest.approx(1500 + 0.5 * (after - 1500))  # 새 시즌에 절반만 남는다
+    assert g.home_rating[1] + g.away_rating[1] == pytest.approx(3000)       # 점수 총합은 보존
+
+
+def test_시즌_승률_기준은_시즌마다_새로_센다():
+    rows = [("2024-09-01", 1, 2, 9, 0)] * 5 + [("2025-04-01", 1, 2, 1, 0)]
+    p = pr.season_record_baseline(games_frame(rows), home_rate=0.5)
+    assert p[0] == pytest.approx(0.5) and p[5] == pytest.approx(0.5)
+
+
+class ConstantModel:
+    """타석 수만큼 같은 확률을 내는 가짜 모델 (경기 중 예측 저장 테스트용)."""
+    def predict_proba(self, x):
+        return np.column_stack([np.full(len(x), 0.4), np.full(len(x), 0.6)])
+
+
+def test_예측_저장은_다시_해도_같고_모델_버전별로_남는다(conn, sample, tmp_path):
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    params = dict(k=4, home_adv=10, carry=0.67)
+    for _ in range(2):
+        pr.run_pregame(conn, params=params)
+    assert query(conn, "SELECT COUNT(*) FROM model_versions WHERE name = 'elo'") == ((1,),)
+    assert query(conn, "SELECT COUNT(*) FROM game_predictions") == ((3,),)
+    pr.run_pregame(conn, params={**params, "k": 6})  # 다른 설정은 다른 버전으로 따로 남는다
+    assert query(conn, "SELECT COUNT(*) FROM game_predictions") == ((6,),)
+
+    artifact = tmp_path / "win_prob.joblib"
+    import joblib
+    joblib.dump({"model": ConstantModel(), "features": FEATURES}, artifact)
+    for _ in range(2):
+        pr.run_ingame(conn, artifact)
+    n_pa = sample.groupby(["game_pk", "at_bat_number"]).ngroups
+    assert query(conn, "SELECT COUNT(*), MIN(home_win_prob), MAX(home_win_prob) FROM pa_win_probs") == \
+        ((n_pa, 0.6, 0.6),)
+
+
+def test_저장값_검증은_빠진_예측과_다른_지표를_잡는다(conn, sample, tmp_path):
+    import joblib
+    lp.replace_season(conn, SEASON, sample, expected_games=3)
+    build_core.refresh_people(conn)
+    assert build_core.run(SEASON, conn)
+    pr.run_pregame(conn, params=dict(k=4, home_adv=10, carry=0.67))
+    artifact = tmp_path / "win_prob.joblib"
+    joblib.dump({"model": ConstantModel(), "features": FEATURES}, artifact)
+    pr.run_ingame(conn, artifact)
+    assert pr.verify_stored(conn) == []
+    with conn.cursor() as cur:  # 저장 중 한 행이 빠진 상황
+        cur.execute("DELETE FROM pa_win_probs LIMIT 1")
+    conn.commit()
+    assert pr.verify_stored(conn) == ["승리 확률이 없는 타석 1개"]
+    # 반올림 저장 때처럼 기록과 다시 계산한 값이 어긋나면 잡는다 (0.0009 차이)
+    problems = []
+    pr.compare(problems, "경기 중 2026", {"log_loss": 0.4646}, {"log_loss": 0.4655})
+    assert problems and "log_loss" in problems[0]
+    pr.compare(problems := [], "경기 중 2026", {"log_loss": 0.46459}, {"log_loss": 0.4646})
+    assert problems == []
+
+
+# ---- 승리 확률 모델 성질 검사 ----
+from win_prob_model import property_checks, violations
+
+
+class LeadModel:
+    """점수 차와 공격팀 주자·아웃만 보는 단순 모델. sign_outs=-1이면 아웃이 늘수록 공격팀이 유리한 잘못된 모델."""
+    def __init__(self, sign_outs=1):
+        self.sign_outs = sign_outs
+
+    def predict_proba(self, x):
+        sign = np.where(x.is_bottom == 1, 1, -1)
+        z = 0.5 * x.score_diff * (1 + x.inning / 9) + sign * (0.1 * (x.on1 + x.on2 + x.on3) - self.sign_outs * 0.1 * x.outs)
+        p = 1 / (1 + np.exp(-z))
+        return np.column_stack([1 - p, p])
+
+
+def test_성질_검사는_상식을_어기는_모델을_잡는다():
+    good, _ = property_checks(LeadModel())
+    assert violations(good) == 0
+    bad, _ = property_checks(LeadModel(sign_outs=-1))
+    assert bad["아웃↑ → 공격팀 불리"]["위반"] == bad["아웃↑ → 공격팀 불리"]["비교"]
+    assert bad["점수 차↑ → 홈 승률↑"]["위반"] == 0

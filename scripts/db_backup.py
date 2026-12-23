@@ -10,6 +10,7 @@
 
 앱 데이터 복원 순서 (다른 PC):
     docker compose up -d -> 앱 한 번 실행(스키마 적용) -> restore -> load_pitches.py -> build_core.py
+    -> build_aggregates.py -> train_win_prob.py -> predictions.py  (집계와 예측은 다시 만들 수 있어서 백업하지 않는다)
 경기(games)도 앱 데이터에 넣는다. 크롤러가 만든 경기와 실시간 상태가 경기 id를 가리키기 때문이다.
 변환(build_core)은 같은 경기를 원본 id로 찾아 갱신하므로 복원한 경기 id가 유지된다.
 """
