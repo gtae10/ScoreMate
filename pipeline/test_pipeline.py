@@ -1,4 +1,4 @@
-"""pytest. DB 테스트는 별도의 scoremate_test DB를 만들어 쓰고 지운다 (.env의 root 비밀번호 사용)."""
+"""pytest. DB 테스트는 별도의 kbodatalab_test DB를 만들어 쓰고 지운다 (.env의 root 비밀번호 사용)."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -23,14 +23,14 @@ def conn():
     root = dict(user="root", password=load_env()["DB_ROOT_PASSWORD"])
     admin = connect(**root)
     with admin.cursor() as cur:
-        cur.execute("DROP DATABASE IF EXISTS scoremate_test")
-        cur.execute("CREATE DATABASE scoremate_test")
-    c = connect(**root, database="scoremate_test")
+        cur.execute("DROP DATABASE IF EXISTS kbodatalab_test")
+        cur.execute("CREATE DATABASE kbodatalab_test")
+    c = connect(**root, database="kbodatalab_test")
     apply_migrations(c)
     yield c
     c.close()
     with admin.cursor() as cur:
-        cur.execute("DROP DATABASE scoremate_test")
+        cur.execute("DROP DATABASE kbodatalab_test")
     admin.close()
 
 
@@ -41,7 +41,7 @@ def count(conn, table="raw_pitches"):
 
 
 def test_jdbc_url():
-    assert parse_jdbc_url("jdbc:mysql://127.0.0.1:3307/scoremate?a=b") == ("127.0.0.1", 3307, "scoremate")
+    assert parse_jdbc_url("jdbc:mysql://127.0.0.1:3307/kbodatalab?a=b") == ("127.0.0.1", 3307, "kbodatalab")
     with pytest.raises(ValueError):
         parse_jdbc_url("postgres://x")
 

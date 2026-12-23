@@ -1,16 +1,16 @@
-"""ScoreMate DB 백업·복원 (Docker MySQL). 표준 라이브러리만 쓴다.
+"""kbo-data-lab DB 백업·복원 (Docker MySQL). 표준 라이브러리만 쓴다.
 
     python scripts/db_backup.py backup                 # 앱 데이터만: 다시 만들 수 없는 것 (수 KB~수 MB)
     python scripts/db_backup.py backup --all           # DB 전체 (원본 투구 포함, 수십 MB)
     python scripts/db_backup.py restore backups/<파일>.sql.gz [--yes] [--database 이름]
 
-- 파일은 backups/ (gitignore)에 gzip으로 저장된다. 회원 정보가 들어갈 수 있으니 공개 저장소에 올리지 않는다.
+- 파일은 backups/ (gitignore)에 gzip으로 저장된다. 데이터셋 원본이 들어 있어(재배포 금지) 공개 저장소에 올리지 않는다.
 - 비밀번호는 컨테이너 안의 환경 변수에서만 읽어서 명령줄이나 출력에 나오지 않는다.
 - 파일 첫 줄에 백업할 때의 테이블별 행 수를 적어 두고, 복원한 뒤 같은지 확인한다.
 
 앱 데이터 복원 순서 (다른 PC):
     docker compose up -d -> 앱 한 번 실행(스키마 적용) -> restore -> load_pitches.py -> build_core.py
-경기(games)도 앱 데이터에 넣는다. 예측·직관 모임이 경기 id를 가리키기 때문이다.
+경기(games)도 앱 데이터에 넣는다. 크롤러가 만든 경기와 실시간 상태가 경기 id를 가리키기 때문이다.
 변환(build_core)은 같은 경기를 원본 id로 찾아 갱신하므로 복원한 경기 id가 유지된다.
 """
 import argparse
@@ -27,11 +27,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKUPS = ROOT / "backups"
-DB = "scoremate"
+DB = "kbodatalab"
 # 크롤링이 꺼져 있어 다시 만들 수 없는 테이블 + 그것들이 가리키는 경기·구단
-APP_TABLES = ["teams", "users", "players", "player_records", "standings", "games", "game_live_states",
-              "predictions", "meetups", "meetup_participants"]
-HEADER = "-- scoremate-backup "
+APP_TABLES = ["teams", "players", "player_records", "standings", "games", "game_live_states"]
+HEADER = "-- kbodatalab-backup "
+OLD_HEADERS = ("-- scoremate-backup ",)  # 이름을 바꾸기 전(ScoreMate)에 만든 백업도 읽는다
 LOGIN = 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" {tool} -uroot --default-character-set=utf8mb4'
 
 
@@ -81,7 +81,7 @@ def backup(full):
     command = LOGIN.format(tool="mysqldump") + f" {flags} {DB} " + ("" if full else " ".join(APP_TABLES))
 
     BACKUPS.mkdir(exist_ok=True)
-    path = BACKUPS / f"scoremate-{mode}-{datetime.now():%Y%m%d-%H%M%S}.sql.gz"
+    path = BACKUPS / f"kbodatalab-{mode}-{datetime.now():%Y%m%d-%H%M%S}.sql.gz"
     partial = path.with_suffix(".partial")
     err_file = tempfile.TemporaryFile()
     p = compose(command, stdout=subprocess.PIPE, stderr=err_file)
@@ -103,9 +103,10 @@ def backup(full):
 def read_meta(path):
     with gzip.open(path, "rt", encoding="utf-8") as f:
         first = f.readline()
-    if not first.startswith(HEADER):
-        sys.exit(f"{path}: 이 스크립트로 만든 백업 파일이 아니다.")
-    return json.loads(first[len(HEADER):])
+    for header in (HEADER, *OLD_HEADERS):
+        if first.startswith(header):
+            return json.loads(first[len(header):])
+    sys.exit(f"{path}: 이 스크립트로 만든 백업 파일이 아니다.")
 
 
 def restore(path, database, yes):
@@ -176,7 +177,7 @@ if __name__ == "__main__":
     b.add_argument("--all", action="store_true", help="DB 전체 (기본: 앱 데이터만)")
     r = sub.add_parser("restore")
     r.add_argument("file", type=Path)
-    r.add_argument("--database", default=DB, help="복원할 DB (기본 scoremate)")
+    r.add_argument("--database", default=DB, help="복원할 DB (기본 kbodatalab)")
     r.add_argument("--yes", action="store_true", help="전체 복원 때 기존 DB를 지워도 된다")
     args = parser.parse_args()
     if args.command == "backup":
