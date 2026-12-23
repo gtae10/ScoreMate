@@ -5,7 +5,7 @@ KBO(한국프로야구) 투구 단위 공개 데이터를 **적재 → 정규화
 
 > 2026년 12월에 방향을 바꿨습니다. 원래는 KBO 일정·순위를 크롤링해 보여 주고 회원·직관 모임 기능이 붙은
 > 앱(ScoreMate)이었습니다. KBO 사이트가 자동 수집을 금지하는 것을 확인한 뒤, 크롤링을 멈추고 공개 데이터셋
-> 위의 데이터 파이프라인을 중심으로 다시 짰습니다. 이전 내용은 git 기록에 남아 있습니다.
+> 위의 데이터 파이프라인을 중심으로 다시 짰습니다. 지운 것과 근거는 [docs/removals-2026-12.md](docs/removals-2026-12.md)에 있습니다.
 
 ## 한눈에 보기
 
@@ -117,6 +117,7 @@ python scripts/db_backup.py restore backups/<파일>.sql.gz [--database 이름] 
 - [docs/schema-design.md](docs/schema-design.md): 계층 구조, ERD, 정규화 결정 10가지
 - [docs/query-tuning.md](docs/query-tuning.md): 쿼리 튜닝과 인덱스 설계 (문제·원인·해결·수치, 넣지 않은 것 포함)
 - [pipeline/README.md](pipeline/README.md): 적재·변환·모델 실행 방법과 지표
+- [docs/removals-2026-12.md](docs/removals-2026-12.md): 방향 전환 때 지운 것과 근거
 
 ## 구조
 
