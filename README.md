@@ -180,4 +180,4 @@ GitHub Actions(`.github/workflows/ci.yml`)가 push마다 빈 MySQL에서 두 테
 
 ## 남은 일
 로드맵(CI → 증분 처리 → 집계 → 예측 재설계 → 오케스트레이션 → 마무리)은 모두 끝났습니다.
-남은 일과 돌아보기는 [docs/retrospective.md](docs/retrospective.md)에 있습니다.
+남은 일, 다음 작업, 돌아보기는 [docs/retrospective.md](docs/retrospective.md#5-남은-일)에 있습니다.
