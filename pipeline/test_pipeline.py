@@ -585,8 +585,13 @@ def test_진행_중인_최근_시즌은_720경기보다_적어도_받되_줄어�
     assert count(conn) == len(sample)   # 거부된 적재는 롤백되어 3경기가 그대로
 
 
-def test_예약_실행의_자동_갱신은_master에서만_lock_파일_하나를_커밋한다(lock_file):
-    g = lambda *a: update_dataset.git(lock_file, "-c", "user.name=t", "-c", "user.email=t@t", *a)
+def test_예약_실행의_자동_갱신은_master에서만_lock_파일_하나를_커밋한다(lock_file, monkeypatch):
+    # CI에는 git 사용자 설정이 없다. update_dataset의 커밋도 이름·메일이 있어야 하므로 환경 변수로 준다
+    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(k, "t")
+    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(k, "t@t")
+    g = lambda *a: update_dataset.git(lock_file, *a)
     g("init", "-q", "-b", "master")
     (lock_file.parent / "other.txt").write_text("작업 중", encoding="utf-8")   # 커밋되면 안 되는 다른 변경
     g("add", lock_file.name)
