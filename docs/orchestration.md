@@ -7,7 +7,7 @@
 
 | 순서 | 단계 | 스크립트 | 건너뛰는 조건 | 재시도 |
 |---|---|---|---|---|
-| 1 | check_dataset | update_dataset.py | 없음. 새 버전이 있으면 알리기만 하고(종료 코드 10) lock은 사람이 고침 | 2회 (네트워크) |
+| 1 | check_dataset | update_dataset.py | 없음. 기본은 새 버전을 알리기만 함(종료 코드 10). `--apply-dataset`(예약 실행)이면 lock에 반영하고 master에서는 lock만 커밋 | 2회 (네트워크) |
 | 2 | load_raw | load_pitches.py | 스크립트가 직접: 파일 해시가 마지막 성공과 같으면 그 시즌을 건너뜀 | 2회 (네트워크) |
 | 3 | build_core | build_core.py | 스크립트가 직접: 마지막 변환이 마지막 적재보다 나중이면 건너뜀 | - |
 | 4 | build_aggregates | build_aggregates.py | 스크립트가 직접: 같은 규칙 | - |
@@ -76,7 +76,7 @@
 ## 6. 예약 실행
 
 `scripts/register_schedule.ps1`이 Windows 작업 스케줄러에 등록합니다. 트리거는 둘입니다.
-- **매주 월요일 06:00**
+- **매주 월요일 06:00** (`--apply-dataset`: 시즌 중 새 데이터셋 버전을 반영하고 lock만 커밋, push는 안 함)
 - **로그인할 때** (2분 뒤): `--weekly`라서 이번 주(월요일 06:00 이후) 예약 실행이 이미 성공했으면 바로 끝납니다.
 
 그래서 06:00에 PC가 꺼져 있었거나 실행이 실패했으면(Docker가 꺼져 있었다 등), 다음에 켜고 로그인할 때 그 주 실행을 따라잡습니다. 놓친 예약을 켜진 뒤 실행하는 설정(`StartWhenAvailable`)도 켜 두었습니다(촉 뉴스 수집기와 같은 방식).

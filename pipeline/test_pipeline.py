@@ -575,3 +575,26 @@ def test_진행_중인_최근_시즌은_720경기보다_적어도_받되_줄어�
     with pytest.raises(ValueError, match="경기 수 3 != 720"):
         lp.replace_season(conn, SEASON, sample, latest=SEASON + 1)             # 끝난 시즌인데 3경기
     assert count(conn) == len(sample)   # 거부된 적재는 롤백되어 3경기가 그대로
+
+
+def test_예약_실행의_자동_갱신은_master에서만_lock_파일_하나를_커밋한다(lock_file):
+    g = lambda *a: update_dataset.git(lock_file, "-c", "user.name=t", "-c", "user.email=t@t", *a)
+    g("init", "-q", "-b", "master")
+    (lock_file.parent / "other.txt").write_text("작업 중", encoding="utf-8")   # 커밋되면 안 되는 다른 변경
+    g("add", lock_file.name)
+    g("commit", "-q", "-m", "init")
+    log = lambda: g("log", "--format=%s").stdout.splitlines()
+
+    assert update_dataset.main(["--apply", "--commit"], get=fake_hub("b" * 40, {2025: "h25", 2026: "new"}),
+                               lock_path=lock_file) == 0
+    assert log()[0].startswith("데이터셋 버전 갱신 (예약 실행): aaaaaaaaaaaa → bbbbbbbbbbbb")
+    assert update_dataset.lock_is_clean(lock_file) and "other.txt" in g("status", "--porcelain").stdout
+
+    g("switch", "-q", "-c", "feature")   # 다른 브랜치: 갱신은 하되 커밋하지 않는다
+    assert update_dataset.main(["--apply", "--commit"], get=fake_hub("c" * 40, {2025: "h25", 2026: "c"}),
+                               lock_path=lock_file) == 0
+    assert dataset.load_lock(lock_file)["revision"] == "c" * 40 and len(log()) == 2
+    # 커밋하지 않은 lock 변경이 있으면 건드리지 않고 지금 버전으로 계속한다
+    assert update_dataset.main(["--apply", "--commit"], get=fake_hub("d" * 40, {2025: "h25", 2026: "d"}),
+                               lock_path=lock_file) == update_dataset.NEW_VERSION
+    assert dataset.load_lock(lock_file)["revision"] == "c" * 40

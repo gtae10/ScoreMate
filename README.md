@@ -172,7 +172,7 @@ src/main/java/kbodatalab/
 
 ```bash
 ./gradlew test                         # Java: 빈 DB 마이그레이션 재현, 화면, 경기 동기화 등
-cd pipeline && .venv/Scripts/python -m pytest   # Python 38개: 적재 멱등성, 잘못된 데이터 거부, 변환·집계 검증, 모델 성질, 예측 저장, 실행기
+cd pipeline && .venv/Scripts/python -m pytest   # Python 40개: 적재 멱등성, 잘못된 데이터 거부, 변환·집계 검증, 모델 성질, 예측 저장, 실행기
 ```
 DB 테스트는 임시 DB를 만들었다가 지우므로 개발 DB를 건드리지 않습니다.
 GitHub Actions(`.github/workflows/ci.yml`)가 push마다 빈 MySQL에서 두 테스트를 모두 돌립니다. 비밀번호는 실행마다 새로 만들어 씁니다.
@@ -180,4 +180,4 @@ GitHub Actions(`.github/workflows/ci.yml`)가 push마다 빈 MySQL에서 두 테
 
 ## 남은 일
 로드맵(CI → 증분 처리 → 집계 → 예측 재설계 → 오케스트레이션 → 마무리)은 모두 끝났습니다.
-남은 일(2027 시즌 중 파일 처리, 선수별 승리 기여도 등)과 돌아보기는 [docs/retrospective.md](docs/retrospective.md)에 있습니다.
+남은 일(선수별 승리 기여도 등)과 돌아보기는 [docs/retrospective.md](docs/retrospective.md)에 있습니다.

@@ -36,6 +36,7 @@ py -3.13 -m venv .venv
 ```bash
 .venv/Scripts/python update_dataset.py           # 새 버전 확인: 바뀐 시즌 출력 (새 버전이면 종료 코드 10)
 .venv/Scripts/python update_dataset.py --apply   # dataset.lock.json 갱신
+.venv/Scripts/python update_dataset.py --apply --commit   # 갱신 + lock 파일만 커밋 (예약 실행이 쓰는 방식, master에서만)
 .venv/Scripts/python load_pitches.py             # 파일 해시가 바뀐 시즌만 다시 받아 적재
 .venv/Scripts/python build_core.py               # 새로 적재된 시즌만 변환 (--force: 전부)
 .venv/Scripts/python build_aggregates.py         # 새로 변환된 시즌만 집계 (--force: 전부)
@@ -47,6 +48,10 @@ py -3.13 -m venv .venv
 - 변환은 그 시즌의 마지막 성공 변환이 마지막 성공 적재보다 나중이면 건너뜁니다(`ingest_runs`).
 - 바뀐 게 없을 때 적재와 변환을 다시 실행하면 합쳐서 약 6초입니다. 이전에는 변환만 1분 49초였습니다.
 - 시즌 파일이 사라지거나 데이터셋 스키마(`schema.yaml`)가 바뀌면 lock을 고치지 않고 멈춥니다. 사람이 확인해야 합니다.
+- **시즌 중 갱신**: 매주 예약 실행(`orchestrate.py --apply-dataset`)이 새 버전을 lock에 반영하고 적재·학습까지 합니다.
+  - lock 파일은 master에 있을 때만, 그 파일 하나만 커밋합니다(push는 하지 않음). 다른 브랜치에서 작업 중이면 커밋하지 않고 작업 폴더에 남깁니다.
+  - 실행 전부터 lock에 커밋하지 않은 변경이 있으면(사람이 고치는 중) 자동으로 갱신하지 않고 지금 버전으로 계속합니다.
+- **진행 중인 시즌**: lock에서 가장 최근 시즌은 720경기보다 적어도 받습니다. 다만 직전에 적재한 경기 수보다 줄면 잘린 파일로 보고 거부합니다. 그 이전 시즌은 정확히 720경기여야 합니다.
 - 변환 코드를 고쳤을 때는 원본이 그대로라도 `build_core.py --force`로 다시 변환해야 합니다.
 
 ## 1. 원본 적재 (`raw_pitches`)
