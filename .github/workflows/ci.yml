@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 로컬과 같은 docker-compose.yml로 MySQL을 띄운다. 비밀번호는 실행마다 새로 만들어 쓰고 버린다.
       - name: MySQL 시작
@@ -30,17 +30,17 @@ jobs:
           echo "DB_USERNAME=kbodatalab" >> "$GITHUB_ENV"
       - run: docker compose up -d --wait db
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       # 네트워크가 필요한 KBO 사이트 테스트(@Tag("manual"))는 build.gradle에서 기본으로 빠진다.
       - name: Java 테스트
         run: ./gradlew test --console=plain
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
@@ -48,7 +48,7 @@ jobs:
       - run: pip install -r pipeline/requirements.txt
 
       # 테스트가 쓰는 공개 데이터셋 파일. lock 파일이 바뀔 때만 다시 받는다.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: pipeline/data
           key: dataset-${{ hashFiles('pipeline/dataset.lock.json') }}
@@ -60,7 +60,7 @@ jobs:
 
       - name: 테스트 결과 보관
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: build/reports/tests/test

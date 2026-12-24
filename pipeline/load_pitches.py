@@ -66,7 +66,19 @@ def to_rows(df):
     return list(df.astype(object).where(df.notna(), None).itertuples(index=False, name=None))
 
 
+def game_range(season, latest, previous):
+    """허용하는 경기 수 (최소, 최대).
+
+    끝난 시즌은 정확히 720경기다. lock에서 가장 최근 시즌은 진행 중일 수 있어(데이터셋이 시즌 중에 갱신됨)
+    720경기 이하를 받되, 직전에 적재한 경기 수보다 줄면 거부한다(잘린 파일 방지).
+    """
+    if season < latest:
+        return GAMES_PER_SEASON, GAMES_PER_SEASON
+    return max(previous, 1), GAMES_PER_SEASON
+
+
 def validate(cur, season, expected_rows, expected_games):
+    """expected_games는 정확한 경기 수 또는 (최소, 최대)."""
     span = (str(season), str(season + 1))
     cur.execute("SELECT COUNT(*), COUNT(DISTINCT game_pk), SUM(YEAR(game_date) <> %s) "
                 "FROM raw_pitches WHERE game_pk >= %s AND game_pk < %s", (season, *span))
@@ -85,8 +97,10 @@ def validate(cur, season, expected_rows, expected_games):
     problems = []
     if rows != expected_rows:
         problems.append(f"행 수 {rows} != {expected_rows}")
-    if games != expected_games:
-        problems.append(f"경기 수 {games} != {expected_games}")
+    lo, hi = expected_games if isinstance(expected_games, tuple) else (expected_games, expected_games)
+    if not lo <= games <= hi:
+        problems.append(f"경기 수 {games} != {lo}" if lo == hi else f"경기 수 {games}가 {lo}~{hi} 밖 "
+                        f"(진행 중 시즌은 직전 적재 {lo}경기보다 줄 수 없음)")
     if wrong_year:
         problems.append(f"시즌이 다른 행 {wrong_year}")
     if bad_scores:
@@ -95,13 +109,18 @@ def validate(cur, season, expected_rows, expected_games):
         raise ValueError("검증 실패: " + ", ".join(problems))
 
 
-def replace_season(conn, season, df, expected_games=GAMES_PER_SEASON):
+def replace_season(conn, season, df, expected_games=None, latest=None):
+    """expected_games를 주지 않으면 game_range 규칙을 쓴다 (latest 기본값: lock의 가장 최근 시즌)."""
     cols = list(df.columns)
     sql = (f"INSERT INTO raw_pitches ({', '.join(f'`{c}`' for c in cols)}) "
            f"VALUES ({', '.join(['%s'] * len(cols))})")
     rows = to_rows(df)
     try:
         with conn.cursor() as cur:
+            if expected_games is None:
+                cur.execute("SELECT COUNT(DISTINCT game_pk) FROM raw_pitches WHERE game_pk >= %s AND game_pk < %s",
+                            (str(season), str(season + 1)))
+                expected_games = game_range(season, latest or max(SHA256), cur.fetchone()[0])
             cur.execute("DELETE FROM raw_pitches WHERE game_pk >= %s AND game_pk < %s",
                         (str(season), str(season + 1)))
             for i in range(0, len(rows), BATCH):
