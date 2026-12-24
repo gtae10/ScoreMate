@@ -27,6 +27,8 @@ KBO(한국프로야구) 투구 단위 공개 데이터를 **적재 → 정규화
 
 ## 데이터 흐름
 
+전체 구조도(외부 데이터, Docker, 예약 실행, CI, 백업)는 [docs/architecture.md](docs/architecture.md)에 있습니다.
+
 ```
 Hugging Face 데이터셋 (parquet, 버전·SHA-256 고정)
    │  pipeline/load_pitches.py   시즌 단위 교체 + 검증 + 실행 이력(ingest_runs)
@@ -38,8 +40,9 @@ people · games · plate_appearances · pitches (+ 코드 테이블)
    ├─▶ pipeline/build_aggregates.py 시즌 기록·득점 기대값·구종 평균 + 원본과 대조 검증
    ├─▶ pipeline/train_win_prob.py   승리 확률 모델 (시간순 교차 검증)
    ├─▶ pipeline/predictions.py      경기 전 예측(Elo, Elo + 선발) + 선발 정보 + 타석별 승리 확률 저장, 버전별 채점
-   ├─▶ pipeline/orchestrate.py     위 단계를 순서대로 실행 + 실행 이력(pipeline_runs)
-   └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판), 순위, 선수
+   └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판·선발·승리 확률 곡선), 순위, 선수
+
+pipeline/orchestrate.py   위 단계를 순서대로 실행 + 실행 이력(pipeline_runs). 매주 월요일 06:00 예약 실행
 ```
 
 ## 데이터 출처와 한계
@@ -125,12 +128,15 @@ python scripts/db_backup.py restore backups/<파일>.sql.gz [--database 이름] 
 - 복원한 뒤 테이블별 행 수를 확인합니다.
 
 ## 문서
+- [docs/architecture.md](docs/architecture.md): 구조도 (전체, 데이터 계층, 한 번 실행의 흐름)
+- [docs/retrospective.md](docs/retrospective.md): 회고 (잘한 결정, 틀렸던 것과 고친 방법, 남은 일)
 - [docs/schema-design.md](docs/schema-design.md): 계층 구조, ERD, 정규화 결정 10가지
 - [docs/query-tuning.md](docs/query-tuning.md): 쿼리 튜닝과 인덱스 설계 (문제·원인·해결·수치, 넣지 않은 것 포함)
 - [pipeline/README.md](pipeline/README.md): 적재·변환·모델 실행 방법과 지표
 - [docs/removals-2026-12.md](docs/removals-2026-12.md): 방향 전환 때 지운 것과 근거
 - [docs/predictions.md](docs/predictions.md): 경기 전·경기 중 예측과 채점
-- [docs/orchestration.md](docs/orchestration.md): 파이프라인 한 번에 실행, 실행 이력, Prefect와 비교
+- [docs/orchestration.md](docs/orchestration.md): 파이프라인 한 번에 실행, 실행 이력, 예약 실행, Prefect와 비교
+- [docs/ROADMAP.md](docs/ROADMAP.md): 2026-12 ~ 2027-02 로드맵 (모두 완료)
 
 ## 구조
 
@@ -147,7 +153,7 @@ src/main/java/kbodatalab/
   crawler/             KBO 크롤러 (기본 꺼짐, 승인 전에는 실행하지 않음)
 ```
 
-기술: Java 17, Spring Boot 4.1, Spring Data JPA, Thymeleaf, Flyway, MySQL 8.4(Docker) / Python 3, pandas, PyMySQL, scikit-learn, pytest, Prefect(선택)
+기술: Java 17, Spring Boot 4.1, Spring Data JPA, Thymeleaf, Flyway, MySQL 8.4(Docker) / Python 3.13, pandas, PyMySQL, scikit-learn, pytest, Prefect(선택)
 
 ## API
 
@@ -166,11 +172,12 @@ src/main/java/kbodatalab/
 
 ```bash
 ./gradlew test                         # Java: 빈 DB 마이그레이션 재현, 화면, 경기 동기화 등
-cd pipeline && .venv/Scripts/python -m pytest   # Python: 적재 멱등성, 잘못된 데이터 거부, 변환 검증, 모델
+cd pipeline && .venv/Scripts/python -m pytest   # Python 38개: 적재 멱등성, 잘못된 데이터 거부, 변환·집계 검증, 모델 성질, 예측 저장, 실행기
 ```
 DB 테스트는 임시 DB를 만들었다가 지우므로 개발 DB를 건드리지 않습니다.
 GitHub Actions(`.github/workflows/ci.yml`)가 push마다 빈 MySQL에서 두 테스트를 모두 돌립니다. 비밀번호는 실행마다 새로 만들어 씁니다.
 실제 KBO 사이트에 요청하는 크롤러 테스트는 `@Tag("manual")`로 기본 실행에서 빠져 있고, KBO 승인 전에는 실행하지 않습니다.
 
-## 다음 할 일
-[docs/ROADMAP.md](docs/ROADMAP.md): CI → 증분 처리 → 집계 계층 → 예측 재설계 → 오케스트레이션 → 마무리 (2027-02-28까지)
+## 남은 일
+로드맵(CI → 증분 처리 → 집계 → 예측 재설계 → 오케스트레이션 → 마무리)은 모두 끝났습니다.
+남은 일(2027 시즌 중 파일 처리, 선수별 승리 기여도 등)과 돌아보기는 [docs/retrospective.md](docs/retrospective.md)에 있습니다.
