@@ -28,7 +28,7 @@
 
 - 시즌 단위 결과는 기존 `ingest_runs`에 그대로 남습니다. 새 테이블은 그 위에서 "언제, 무엇이, 어디까지" 돌았는지를 남깁니다.
 - 단계별 전체 출력은 `pipeline/logs/<시각>-run<id>/`에 있습니다(저장소에 올리지 않음).
-- `orchestrate.py --history`로 최근 실행을 봅니다.
+- 앱의 **`/pipeline` 페이지**(상단 "파이프라인" 탭)에서 최근 20회를 단계별 결과와 함께 봅니다. 터미널에서는 `orchestrate.py --history`.
 
 ```
 #2 2026-12-24 13:41 orchestrate/manual SUCCESS 10초
@@ -66,7 +66,7 @@
 | 전부 실행할 때 (첫 실행) | 181초, 단계 최대 363MB (학습) | 단계 시간은 같음 (같은 스크립트) |
 | 재시도 | 직접 구현 (대기 30초 × 횟수) | Prefect task `retries` |
 | 이력 | MySQL `pipeline_runs` | MySQL `pipeline_runs` + Prefect SQLite (`pipeline/.prefect`) |
-| 화면 | 없음 (`--history`) | `prefect server start`를 따로 띄우면 웹 화면 |
+| 화면 | 앱의 `/pipeline` 페이지와 `--history` (같은 MySQL 이력) | 위 화면 + `prefect server start`를 따로 띄우면 Prefect 웹 화면 |
 
 - 시간 범위가 넓은 이유는 측정할 때 PC가 다른 작업(Docker, 다른 프로젝트 컨테이너)도 돌리고 있었기 때문입니다.
 - **기본은 직접 만든 실행기로 둡니다.** 단계가 7개이고 순서가 정해진 일직선 흐름이라, Prefect가 더해 주는 것은 웹 화면과 재시도 정도입니다. 그런데 실행마다 1분 가까이 더 걸리고 메모리를 약 4배 씁니다. 메모리 여유가 1GB 안팎인 이 PC에서는 큰 부담입니다.

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+  <title>KBO Data Lab - 파이프라인</title>
+</head>
+<body>
+
+<div class="header-stack">
+  <div class="topbar">
+    <a class="logo" th:href="@{/}">
+      <div class="logo-mark">KD</div>
+      KBO Data Lab
+    </a>
+
+    <nav class="primary-nav">
+      <a th:href="@{/}">경기</a>
+      <a th:href="@{/standings}">순위</a>
+      <a th:href="@{/players}">선수</a>
+      <a class="active" th:href="@{/pipeline}">파이프라인</a>
+    </nav>
+
+    <div class="top-actions">
+      <div class="icon-btn" title="검색">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="M21 21L16.65 16.65" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main>
+  <section class="pl-summary">
+    <h1 class="pl-title">파이프라인 실행 이력</h1>
+    <p class="pl-lead">적재 → 변환 → 집계 → 학습 → 예측 → 검증을 매주 월요일 06:00에 실행합니다. 그 시각에 PC가 꺼져 있었거나 실행이 실패하면 다음 로그인 때 다시 실행합니다.</p>
+    <dl class="pl-stats">
+      <div>
+        <dt>마지막 성공</dt>
+        <dd th:text="${history.lastSuccess() != null} ? ${#temporals.format(history.lastSuccess(), 'M월 d일 (E) HH:mm')} : '없음'">12월 24일 (목) 14:04</dd>
+      </div>
+      <div>
+        <dt th:text="|최근 ${#lists.size(history.runs())}회 중 실패|">최근 8회 중 실패</dt>
+        <dd th:text="|${history.failedCount()}회|">0회</dd>
+      </div>
+    </dl>
+  </section>
+
+  <p class="pl-empty" th:if="${#lists.isEmpty(history.runs())}">
+    아직 실행 기록이 없습니다. <code>pipeline/orchestrate.py</code>를 한 번 실행하면 여기에 나타납니다.
+  </p>
+
+  <ol class="pl-runs" th:unless="${#lists.isEmpty(history.runs())}">
+    <li class="pl-run" th:each="run : ${history.runs()}" th:classappend="${run.status() == 'failed'} ? 'is-failed'">
+      <div class="pl-run-head">
+        <span class="pl-chip" th:classappend="${run.status()}" th:text="${run.statusLabel()}">성공</span>
+        <span class="pl-when" th:text="${#temporals.format(run.startedAt(), 'M월 d일 (E) HH:mm')}">12월 24일 (목) 14:03</span>
+        <span class="pl-meta">
+          <span th:text="${run.trigger()}">예약</span>
+          <span th:if="${run.runner() != null}" th:text="${run.runner()}">Prefect</span>
+          <span th:if="${run.duration() != null}" th:text="${run.duration()}">55초</span>
+          <span class="pl-id" th:text="|#${run.id()}|">#8</span>
+        </span>
+      </div>
+
+      <ol class="pl-steps" aria-label="단계별 결과">
+        <li th:each="step : ${run.steps()}" class="pl-step" th:classappend="${step.status()}"
+            th:title="${step.note() != null} ? |${step.label()}: ${step.statusLabel()} (${step.note()})| : |${step.label()}: ${step.statusLabel()}|">
+          <span class="pl-step-name" th:text="${step.label()}">적재</span>
+          <span class="pl-step-state" th:text="${step.statusLabel()}">성공</span>
+        </li>
+      </ol>
+
+      <p class="pl-error" th:if="${run.error() != null}" th:text="${run.error()}">predictions 실패</p>
+
+      <details class="pl-details" th:unless="${#lists.isEmpty(run.steps())}">
+        <summary>단계 상세</summary>
+        <table class="pl-table">
+          <thead><tr><th>단계</th><th>결과</th><th>시간</th><th>메모</th></tr></thead>
+          <tbody>
+            <tr th:each="step : ${run.steps()}">
+              <td th:text="${step.label()}">적재</td>
+              <td><span th:text="${step.statusLabel()}">성공</span><span class="pl-attempts" th:if="${step.attempts() > 1}" th:text="| (시도 ${step.attempts()}번)|"></span></td>
+              <td class="pl-num" th:text="${step.duration() ?: '-'}">3초</td>
+              <td class="pl-note" th:text="${step.note() ?: ''}">바뀐 시즌 없음</td>
+            </tr>
+          </tbody>
+        </table>
+      </details>
+    </li>
+  </ol>
+</main>
+
+</body>
+</html>

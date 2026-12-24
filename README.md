@@ -40,7 +40,7 @@ people · games · plate_appearances · pitches (+ 코드 테이블)
    ├─▶ pipeline/build_aggregates.py 시즌 기록·득점 기대값·구종 평균 + 원본과 대조 검증
    ├─▶ pipeline/train_win_prob.py   승리 확률 모델 (시간순 교차 검증)
    ├─▶ pipeline/predictions.py      경기 전 예측(Elo, Elo + 선발) + 선발 정보 + 타석별 승리 확률 저장, 버전별 채점
-   └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판·선발·승리 확률 곡선), 순위, 선수
+   └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판·선발·승리 확률 곡선), 순위, 선수, 파이프라인 실행 이력
 
 pipeline/orchestrate.py   위 단계를 순서대로 실행 + 실행 이력(pipeline_runs). 매주 월요일 06:00 예약 실행
 ```

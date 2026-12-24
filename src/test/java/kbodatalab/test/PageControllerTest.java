@@ -3,6 +3,7 @@ package kbodatalab.test;
 import kbodatalab.exception.CustomException;
 import kbodatalab.web.MatchDetailPageController;
 import kbodatalab.web.PageController;
+import kbodatalab.web.PipelinePageController;
 import kbodatalab.web.PlayerPageController;
 import kbodatalab.web.StandingsPageController;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,19 @@ class PageControllerTest {
 
     @Autowired
     private MatchDetailPageController matchDetailPageController;
+
+    @Autowired
+    private PipelinePageController pipelinePageController;
+
+    @Test
+    void 파이프라인_실행_이력_페이지가_정상_렌더링된다() {
+        Model model = new ExtendedModelMap();
+
+        String view = pipelinePageController.pipeline(model);
+
+        assertThat(view).isEqualTo("pipeline");
+        assertThat(model.containsAttribute("history")).isTrue();
+    }
 
     @Test
     void 대시보드_페이지가_정상_렌더링된다() {
