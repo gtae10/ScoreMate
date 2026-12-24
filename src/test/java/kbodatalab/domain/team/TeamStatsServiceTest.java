@@ -57,7 +57,14 @@ class TeamStatsServiceTest {
         assertThat(d.trend().peak()).isEqualTo("+2");
         assertThat(d.trend().peakGame()).isEqualTo(2);
         assertThat(d.trend().last()).isEqualTo("+1");
-        assertThat(d.trend().path()).startsWith("M");
+        assertThat(d.trend().raw()).startsWith("M");
+        assertThat(d.trend().smooth()).startsWith("M").contains(" C");
+        assertThat(d.trend().points()).hasSize(4);
+        assertThat(d.trend().points().get(2))   // 3번째 경기: SSG 원정 1:4 패, 마진 +2 → +1
+                .extracting("game", "opponent", "score", "result", "margin")
+                .containsExactly(3, "@ SSG", "1 : 4", "패", "+1");
+        assertThat(d.trend().topLabel()).isEqualTo("+2");
+        assertThat(d.trend().bottomLabel()).isEqualTo("−1");
         assertThat(d.recent()).extracting(TeamStatsService.Recent::result).containsExactly("무", "패", "승", "승");
         assertThat(d.recent().get(0).opponent()).isEqualTo("vs SSG");
     }

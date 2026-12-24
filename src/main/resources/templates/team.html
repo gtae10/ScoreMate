@@ -63,20 +63,44 @@
   <section class="tm-card" aria-labelledby="tm-trend">
     <div class="tm-card-head">
       <h2 id="tm-trend" class="tm-h2">승패 마진 추이</h2>
-      <p class="tm-sub">승 − 패. 0선 위면 5할 이상입니다.</p>
+      <p class="tm-sub">승 − 패. 0선 위면 5할 이상입니다. 진한 선은 5경기 이동 평균, 옅은 선은 경기마다의 실제 값입니다.
+        그래프에 커서를 올리거나 선택한 뒤 ← → 키로 경기별 값을 볼 수 있습니다.</p>
     </div>
-    <figure class="tm-chart">
-      <svg th:attr="viewBox=|0 0 ${team.trend().width()} ${team.trend().height()}|" preserveAspectRatio="none" role="img"
-           th:aria-label="|${team.trend().games()}경기 동안 승패 마진. 최고 ${team.trend().peak()}, 최저 ${team.trend().low()}, 마지막 ${team.trend().last()}|">
-        <line class="tm-zero" x1="0" th:attr="x2=${team.trend().width()},y1=${team.trend().zeroY()},y2=${team.trend().zeroY()}" />
-        <path class="tm-line" th:attr="d=${team.trend().path()}" vector-effect="non-scaling-stroke" />
-      </svg>
+    <figure class="tm-chart" id="trend-chart">
+      <div class="tm-plot">
+        <div class="tm-axis" aria-hidden="true">
+          <span th:style="|top:${team.trend().pct(team.trend().topY())}|" th:text="${team.trend().topLabel()}">+21</span>
+          <span th:style="|top:${team.trend().pct(team.trend().zeroY())}|">0</span>
+          <span th:style="|top:${team.trend().pct(team.trend().bottomY())}|" th:text="${team.trend().bottomLabel()}">−3</span>
+        </div>
+        <svg th:attr="viewBox=|0 0 ${team.trend().width()} ${team.trend().height()}|" preserveAspectRatio="none"
+             role="img" tabindex="0"
+             th:aria-label="|${team.trend().games()}경기 동안 승패 마진. 최고 ${team.trend().peak()}, 최저 ${team.trend().low()}, 마지막 ${team.trend().last()}. 왼쪽·오른쪽 화살표로 경기별 값을 읽습니다.|">
+          <line class="tm-grid-line" x1="0" th:attr="x2=${team.trend().width()},y1=${team.trend().topY()},y2=${team.trend().topY()}" />
+          <line class="tm-grid-line" x1="0" th:attr="x2=${team.trend().width()},y1=${team.trend().bottomY()},y2=${team.trend().bottomY()}" />
+          <line class="tm-zero" x1="0" th:attr="x2=${team.trend().width()},y1=${team.trend().zeroY()},y2=${team.trend().zeroY()}" />
+          <path class="tm-line-raw" th:attr="d=${team.trend().raw()}" vector-effect="non-scaling-stroke" />
+          <path class="tm-line" th:attr="d=${team.trend().smooth()}" vector-effect="non-scaling-stroke" />
+          <line class="tm-cross" y1="0" th:attr="y2=${team.trend().height()}" x1="0" x2="0" vector-effect="non-scaling-stroke" />
+        </svg>
+        <span class="tm-dot" aria-hidden="true"></span>
+        <div class="tm-tip" role="status" aria-live="polite">
+          <b class="tm-tip-value"></b>
+          <span class="tm-tip-game"></span>
+          <span class="tm-tip-match"></span>
+        </div>
+      </div>
       <figcaption class="tm-chart-legend">
         <span>최고 <b th:text="${team.trend().peak()}">+18</b> <small th:text="|${team.trend().peakGame()}경기째|">102경기째</small></span>
         <span>최저 <b th:text="${team.trend().low()}">−3</b> <small th:text="|${team.trend().lowGame()}경기째|">9경기째</small></span>
         <span>마지막 <b th:text="${team.trend().last()}">+14</b></span>
       </figcaption>
     </figure>
+    <script th:inline="javascript">
+      window.TREND = { width: /*[[${team.trend().width()}]]*/ 720, height: /*[[${team.trend().height()}]]*/ 200,
+                       points: /*[[${team.trend().points()}]]*/ [] };
+    </script>
+    <script th:src="@{/js/trend.js}" defer></script>
   </section>
 
   <section class="tm-card" aria-labelledby="tm-h2h">

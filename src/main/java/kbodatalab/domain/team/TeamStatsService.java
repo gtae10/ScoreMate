@@ -151,7 +151,7 @@ public class TeamStatsService {
 
         return new TeamDetail(teamId, me.teamName(), me, table.size(), pct3(pythag),
                 signed1(luck), luckText(luck), String.format(Locale.ROOT, "%.2f", rs / mine.size()),
-                String.format(Locale.ROOT, "%.2f", ra / mine.size()), splits, months, h2h, trend(mine, teamId),
+                String.format(Locale.ROOT, "%.2f", ra / mine.size()), splits, months, h2h, trend(mine, teamId, teams),
                 recent, ranked(lines, teamId));
     }
 
@@ -171,33 +171,68 @@ public class TeamStatsService {
         return new Split(label, w, l, d, w + l == 0 ? "-" : pct3((double) w / (w + l)), f, a);
     }
 
+    /** 부드러운 선에 쓰는 이동 평균 창 (가운데 기준 앞뒤 2경기). */
+    static final int SMOOTH_WINDOW = 5;
+
     /**
      * 승패 마진(승 - 패) 추이를 SVG 경로로. 가로는 경기 순번, 세로는 마진.
-     * 0선, 최고점·최저점, 마지막 값을 함께 돌려줘 그래프 옆에 글자로도 적는다 (그래프만으로 읽게 하지 않는다).
+     * 실제 값 선(raw)과, 5경기 이동 평균을 곡선으로 이은 부드러운 선(smooth)을 함께 만든다.
+     * 커서·키보드 읽기용으로 경기마다 좌표와 실제 값(points)을 넘기고, 최고·최저·마지막은 글자로도 적는다.
      */
-    static Trend trend(List<Game> mine, long teamId) {
+    static Trend trend(List<Game> mine, long teamId, Map<Long, String> teams) {
         List<Integer> margin = new ArrayList<>();
         int m = 0;
         margin.add(0);
         for (Game g : mine) {
-            int f = g.scoreFor(teamId), a = g.scoreAgainst(teamId);
-            m += Integer.compare(f, a);
+            m += Integer.compare(g.scoreFor(teamId), g.scoreAgainst(teamId));
             margin.add(m);
         }
         int max = margin.stream().max(Integer::compare).orElse(0);
         int min = margin.stream().min(Integer::compare).orElse(0);
         int top = Math.max(max, 1), bottom = Math.min(min, -1);
-        double w = Trend.WIDTH, h = Trend.HEIGHT, pad = 6;
+        double w = Trend.WIDTH, h = Trend.HEIGHT, pad = 8;
         double xStep = (w - 2 * pad) / Math.max(1, margin.size() - 1);
-        java.util.function.IntToDoubleFunction y = v -> pad + (top - v) * (h - 2 * pad) / (double) (top - bottom);
-        StringBuilder path = new StringBuilder();
+        java.util.function.IntFunction<Double> x = i -> pad + i * xStep;
+        java.util.function.DoubleUnaryOperator y = v -> pad + (top - v) * (h - 2 * pad) / (double) (top - bottom);
+
+        StringBuilder raw = new StringBuilder();
         for (int i = 0; i < margin.size(); i++) {
-            path.append(i == 0 ? "M" : "L").append(fmt(pad + i * xStep)).append(' ').append(fmt(y.applyAsDouble(margin.get(i))));
+            raw.append(i == 0 ? "M" : "L").append(fmt(x.apply(i))).append(' ').append(fmt(y.applyAsDouble(margin.get(i))));
+        }
+        // 가운데 이동 평균 (양 끝은 있는 만큼만) → Catmull-Rom 곡선을 3차 베지어로
+        double[] avg = new double[margin.size()];
+        int half = SMOOTH_WINDOW / 2;
+        for (int i = 0; i < avg.length; i++) {
+            int a = Math.max(0, i - half), b = Math.min(avg.length - 1, i + half);
+            double sum = 0;
+            for (int k = a; k <= b; k++) sum += margin.get(k);
+            avg[i] = sum / (b - a + 1);
+        }
+        StringBuilder smooth = new StringBuilder("M" + fmt(x.apply(0)) + " " + fmt(y.applyAsDouble(avg[0])));
+        for (int i = 0; i < avg.length - 1; i++) {
+            double x0 = x.apply(Math.max(0, i - 1)), y0 = y.applyAsDouble(avg[Math.max(0, i - 1)]);
+            double x1 = x.apply(i), y1 = y.applyAsDouble(avg[i]);
+            double x2 = x.apply(i + 1), y2 = y.applyAsDouble(avg[i + 1]);
+            double x3 = x.apply(Math.min(avg.length - 1, i + 2)), y3 = y.applyAsDouble(avg[Math.min(avg.length - 1, i + 2)]);
+            smooth.append(" C").append(fmt(x1 + (x2 - x0) / 6)).append(' ').append(fmt(y1 + (y2 - y0) / 6))
+                    .append(' ').append(fmt(x2 - (x3 - x1) / 6)).append(' ').append(fmt(y2 - (y3 - y1) / 6))
+                    .append(' ').append(fmt(x2)).append(' ').append(fmt(y2));
+        }
+
+        List<TrendPoint> points = new ArrayList<>();
+        for (int i = 0; i < mine.size(); i++) {
+            Game g = mine.get(i);
+            boolean home = g.home() == teamId;
+            int f = g.scoreFor(teamId), a = g.scoreAgainst(teamId);
+            points.add(new TrendPoint(i + 1, x.apply(i + 1), y.applyAsDouble(margin.get(i + 1)),
+                    g.date().getMonthValue() + "월 " + g.date().getDayOfMonth() + "일",
+                    (home ? "vs " : "@ ") + teams.getOrDefault(home ? g.away() : g.home(), "?"),
+                    f + " : " + a, f > a ? "승" : f < a ? "패" : "무", signedInt(margin.get(i + 1))));
         }
         int peakAt = margin.indexOf(max), lowAt = margin.indexOf(min);
-        return new Trend(path.toString(), fmt(y.applyAsDouble(0)), signedInt(m), signedInt(max), peakAt,
-                signedInt(min), lowAt, mine.size(), top, bottom,
-                fmt(pad + (margin.size() - 1) * xStep), fmt(y.applyAsDouble(m)));
+        return new Trend(raw.toString(), smooth.toString(), fmt(y.applyAsDouble(0)), fmt(y.applyAsDouble(top)),
+                fmt(y.applyAsDouble(bottom)), signedInt(top), signedInt(bottom), signedInt(m), signedInt(max), peakAt,
+                signedInt(min), lowAt, mine.size(), points);
     }
 
     /** 팀 공격·수비 지표와 10팀 중 순위. 수비는 낮을수록 좋은 지표라 순위를 반대로 센다. */
@@ -362,10 +397,11 @@ public class TeamStatsService {
     public record Metric(String label, String value, int rank, int of) {
     }
 
-    public record Trend(String path, String zeroY, String last, String peak, int peakGame, String low, int lowGame,
-                        int games, int top, int bottom, String endX, String endY) {
+    public record Trend(String raw, String smooth, String zeroY, String topY, String bottomY, String topLabel,
+                        String bottomLabel, String last, String peak, int peakGame, String low, int lowGame, int games,
+                        List<TrendPoint> points) {
         public static final int WIDTH = 720;
-        public static final int HEIGHT = 180;
+        public static final int HEIGHT = 200;
 
         public int width() {
             return WIDTH;
@@ -374,6 +410,16 @@ public class TeamStatsService {
         public int height() {
             return HEIGHT;
         }
+
+        /** 축 글자 위치 (그래프 높이에 대한 %, 화면 크기가 바뀌어도 선과 맞게). */
+        public String pct(String svgY) {
+            return String.format(Locale.ROOT, "%.2f%%", Double.parseDouble(svgY) / HEIGHT * 100);
+        }
+    }
+
+    /** 커서·키보드 읽기용 한 경기. x, y는 SVG 좌표. */
+    public record TrendPoint(int game, double x, double y, String date, String opponent, String score, String result,
+                             String margin) {
     }
 
     public record TeamDetail(long teamId, String teamName, StandingRow record, int teamCount, String pythagPct,
