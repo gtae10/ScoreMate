@@ -46,10 +46,12 @@ class Step:
     artifact: str | None = None      # 이 파일이 없으면 건너뛰지 않는다
 
 
-def default_steps(force=False, check=True):
+def default_steps(force=False, check=True, apply_dataset=False):
+    """apply_dataset: 새 데이터셋 버전을 lock에 반영하고 커밋까지 한다 (예약 실행용, update_dataset.py --commit)."""
     f = ["--force"] if force else []
+    check_args = ["update_dataset.py", "--apply", "--commit"] if apply_dataset else ["update_dataset.py"]
     steps = [
-        Step("check_dataset", ["update_dataset.py"], retries=2, timeout=300,
+        Step("check_dataset", check_args, retries=2, timeout=300,
              ok_codes={0: None, 10: "새 데이터셋 버전 있음: update_dataset.py --apply 후 lock을 커밋해야 반영됨"}),
         Step("load_raw", ["load_pitches.py", *f], retries=2, job="load_raw"),
         Step("build_core", ["build_core.py", *f], job="build_core"),
@@ -253,6 +255,8 @@ def main(argv=None):
     parser.add_argument("--no-check", action="store_true", help="데이터셋 새 버전 확인(네트워크)을 건너뜀")
     parser.add_argument("--trigger", default="manual", help="이력에 남길 실행 계기 (예약 작업은 schedule)")
     parser.add_argument("--history", nargs="?", const=10, type=int, help="최근 실행 이력 N개 출력")
+    parser.add_argument("--apply-dataset", action="store_true",
+                        help="새 데이터셋 버전을 lock에 반영하고 master면 lock만 커밋 (시즌 중 예약 실행용)")
     parser.add_argument("--weekly", action="store_true",
                         help="이번 주(월요일 06:00 이후) 성공한 예약 실행이 있으면 아무것도 하지 않음 (로그인 때 따라잡기용)")
     args = parser.parse_args(argv)
@@ -270,8 +274,10 @@ def main(argv=None):
     if args.weekly and done_this_week(conn):
         print(f"이번 주({week_start(datetime.now()):%m-%d %H:%M} 이후) 예약 실행이 이미 성공해서 건너뜁니다.")
         return 0
-    options = " ".join(o for o, on in (("--force", args.force), ("--no-check", args.no_check)) if on)
-    _, ok = run(conn, default_steps(args.force, not args.no_check), trigger=args.trigger, options=options,
+    options = " ".join(o for o, on in (("--force", args.force), ("--no-check", args.no_check),
+                                       ("--apply-dataset", args.apply_dataset)) if on)
+    _, ok = run(conn, default_steps(args.force, not args.no_check, args.apply_dataset), trigger=args.trigger,
+                options=options,
                 force=args.force)
     return 0 if ok else 1
 
