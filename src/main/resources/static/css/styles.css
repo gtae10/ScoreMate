@@ -650,7 +650,7 @@ main{
 .pl-chip.failed{ color: #fff; background: #c9434b; }
 .pl-chip.running{ color: #1a1206; background: var(--accent); }
 
-.pl-steps{ list-style:none; margin: 12px 0 0; padding:0; display:grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 6px; }
+.pl-steps{ list-style:none; margin: 12px 0 0; padding:0; display:grid; grid-template-columns: repeat(auto-fill, minmax(96px,1fr)); gap: 6px; }
 .pl-step{
   min-width:0; display:flex; flex-direction:column; gap: 1px;
   padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
@@ -884,3 +884,10 @@ main{
 }
 .tm-table td.tm-left, .st-table td.st-team{ font-family: 'Inter', sans-serif; font-weight: 600; }
 .tm-table th, .st-table th{ color: var(--text-dim); }
+.pp-control-main{ display:flex; flex-wrap:wrap; align-items:baseline; gap: 4px 14px; }
+.pp-control-diff{ font-family:'Roboto Mono',monospace; font-size: 26px; }
+.pp-control-text{ font-size: 13.5px; color: var(--text-dim); }
+.pp-control-text b{ color: var(--text); font-family:'Roboto Mono',monospace; }
+.is-above{ color: #5fd39a; } .is-below{ color: #f0727a; } .is-even{ color: var(--text); }
+.pp-control-seasons{ list-style:none; margin: 12px 0 0; padding: 0; display:flex; flex-wrap:wrap; gap: 6px 16px; font-size: 13px; color: var(--text-dim); }
+.pp-control-seasons b{ font-family:'Roboto Mono',monospace; }

@@ -97,7 +97,7 @@ public class PlayerProfileService {
                 batterGames(personId, target));
         PitcherDetail pitcherDetail = pit == null ? null : new PitcherDetail(pit, pitching,
                 pitcherArsenal(personId, target), pitcherSplits(personId, target), pitcherZones(personId, target),
-                pitcherGames(personId, target));
+                pitcherGames(personId, target), control(personId, target));
         Map<Long, String> teamNames = new LinkedHashMap<>();
         jdbc.query("SELECT id, name FROM teams", rs -> { teamNames.put(rs.getLong(1), rs.getString(2)); });
         return Optional.of(new Profile(personId, name, teamId, teamName, seasons, target, pitcherFirst,
@@ -238,6 +238,23 @@ public class PlayerProfileService {
                         rs.getBoolean(4), innings(rs.getInt(5)) + "이닝 · 피안타 " + rs.getInt(6) + " · 실점 " + rs.getInt(7)
                         + " · 삼진 " + rs.getInt(8) + (rs.getInt(9) > 0 ? " · 볼넷 " + rs.getInt(9) : ""),
                         rs.getInt(10) + "타자"), id, season);
+    }
+
+    /**
+     * 제구 지표 (season_pitcher_zone, V11): 같은 상황에서 보통 투수가 넣을 존 비율(모델 기대값) 대비 실제.
+     * 그 시즌을 학습에 쓰지 않은 모델 값이라 2023(첫 시즌)과 300구 미만 시즌은 없다.
+     */
+    private Control control(long id, int season) {
+        List<ControlSeason> seasons = jdbc.query("""
+                SELECT z.season, z.pitches, z.actual, z.expected,
+                       (SELECT COUNT(*) FROM season_pitcher_zone o
+                        WHERE o.season = z.season AND o.actual - o.expected > z.actual - z.expected) + 1 rnk,
+                       (SELECT COUNT(*) FROM season_pitcher_zone o WHERE o.season = z.season) cnt
+                FROM season_pitcher_zone z WHERE z.pitcher_id = ? ORDER BY z.season""",
+                (rs, i) -> ControlSeason.of(rs.getInt(1), rs.getInt(2), rs.getDouble(3), rs.getDouble(4), rs.getInt(5),
+                        rs.getInt(6)), id);
+        ControlSeason now = seasons.stream().filter(c -> c.season() == season).findFirst().orElse(null);
+        return new Control(now, seasons);
     }
 
     // ---------- 코스 격자 ----------
@@ -423,7 +440,23 @@ public class PlayerProfileService {
     }
 
     public record PitcherDetail(PitchingSeason season, List<PitchingSeason> career, List<PitchTypeLine> arsenal,
-                                List<Slash> splits, ZoneGrid zones, List<GameLine> games) {
+                                List<Slash> splits, ZoneGrid zones, List<GameLine> games, Control control) {
+    }
+
+    public record Control(ControlSeason current, List<ControlSeason> seasons) {
+    }
+
+    /** diff = 실제 - 기대 (%p), tone은 화면 색 (above/below/even). */
+    public record ControlSeason(int season, int pitches, String actual, String expected, String diff, String tone,
+                                int rank, int of) {
+        static ControlSeason of(int season, int pitches, double actual, double expected, int rank, int of) {
+            double d = (actual - expected) * 100;
+            double r = Math.round(d * 10) / 10.0;
+            String diff = (r > 0 ? "+" : r < 0 ? "−" : "") + String.format(Locale.ROOT, "%.1f%%p", Math.abs(r));
+            return new ControlSeason(season, pitches, String.format(Locale.ROOT, "%.1f%%", actual * 100),
+                    String.format(Locale.ROOT, "%.1f%%", expected * 100), diff,
+                    r >= 1 ? "above" : r <= -1 ? "below" : "even", rank, of);
+        }
     }
 
     public record Profile(long id, String name, Long teamId, String teamName, List<Integer> seasons, int season,

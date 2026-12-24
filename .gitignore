@@ -45,6 +45,7 @@ out/
 pipeline/.venv/
 pipeline/data/
 pipeline/artifacts/*.joblib
+pipeline/artifacts/*.pkl
 __pycache__/
 .pytest_cache/
 

@@ -83,7 +83,7 @@ class MigrationReproducibilityTest {
     void 빈_DB에서_모든_마이그레이션이_적용되고_엔티티와_맞는다() {
         // 컨텍스트가 떴다는 것 자체가 Hibernate validate 통과를 뜻한다.
         assertThat(flyway.info().applied()).extracting(m -> m.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
         assertThat(flyway.info().pending()).isEmpty();
 
         List<String> tables = jdbc.queryForList(
@@ -91,7 +91,7 @@ class MigrationReproducibilityTest {
         assertThat(tables).contains("raw_pitches", "games", "game_live_states", "plate_appearances", "pitches", "people",
                         "season_batting", "season_pitching", "run_expectancy", "season_pitch_types",
                         "model_versions", "game_predictions", "pa_win_probs", "game_starters",
-                        "pipeline_runs", "pipeline_step_runs", "season_wpa")
+                        "pipeline_runs", "pipeline_step_runs", "season_wpa", "season_pitcher_zone")
                 .doesNotContain("matches", "users", "meetups", "meetup_participants", "predictions");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM teams WHERE code IS NOT NULL", Integer.class))
                 .isEqualTo(10);

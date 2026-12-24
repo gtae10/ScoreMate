@@ -628,3 +628,40 @@ def test_WPA는_다음_타석_승률과의_차이를_공격팀_쪽으로_주고_
     assert s.loc[("PITCHER", 21), ["pa", "team"]].tolist() == [2, 100]
     assert s.loc[("PITCHER", 21), ["game_id", "pa_no"]].tolist() == [1, 3]  # 가장 컸던 타석
     assert s.wpa.sum() == pytest.approx(0.0)                     # 타자 합계 + 투수 합계 = 0
+
+
+# ---- 투구 단위 모델 (train_pitch_zone.py, pitch_features.py) ----
+import pitch_features as pfeat
+import train_pitch_zone as tpz
+
+
+def test_투구_이력_피처는_그_날짜_이전_경기만_쓴다():
+    d = pd.DataFrame({"pitcher_id": [1, 1, 1, 1, 2], "season": 2025,
+                      "game_date": pd.to_datetime(["2025-04-01", "2025-04-01", "2025-04-02", "2025-04-03", "2025-04-02"]),
+                      "in_zone": [1, 1, 0, 1, 0]})
+    cum = pfeat.asof_cumulative(pfeat.daily_rate(d, ["pitcher_id"]), ["pitcher_id"]).set_index(["pitcher_id", "game_date"])
+    assert cum.loc[(1, pd.Timestamp("2025-04-01")), ["n_before", "x_before"]].tolist() == [0, 0]   # 첫날은 이력 없음
+    assert cum.loc[(1, pd.Timestamp("2025-04-02")), ["n_before", "x_before"]].tolist() == [2, 2]   # 같은 날 공은 안 셈
+    assert cum.loc[(1, pd.Timestamp("2025-04-03")), ["n_before", "x_before"]].tolist() == [3, 2]
+    assert pfeat.shrink(0, 0, 0.45, 100) == 0.45                     # 표본이 없으면 리그 값
+    assert pfeat.shrink(30, 30, 0.45, 100) == pytest.approx((30 + 45) / 130)
+
+
+def test_리그_기준값은_시즌_첫날_지난_시즌_전체_비율이다():
+    d = pd.DataFrame({"season": [2024, 2024, 2025, 2025],
+                      "game_date": pd.to_datetime(["2024-04-01", "2024-04-02", "2025-04-01", "2025-04-02"]),
+                      "in_zone": [1, 0, 0, 1]})
+    s = pfeat.league_season_to_date(d).set_index("game_date").league_std
+    assert s[pd.Timestamp("2025-04-01")] == 0.5    # 2024 전체 1/2
+    assert s[pd.Timestamp("2025-04-02")] == 0.0    # 2025 그날 이전 0/1
+    assert s[pd.Timestamp("2024-04-01")] == 1.0    # 첫 시즌 첫날은 그날 값 (이전 시즌 없음)
+
+
+def test_경기_단위_paired_bootstrap은_더_나은_예측을_가린다():
+    rng = np.random.default_rng(0)
+    y = rng.integers(0, 2, 4000)
+    good = np.clip(y * 0.3 + 0.35 + rng.normal(0, 0.05, 4000), 0.01, 0.99)
+    flat = np.full(4000, 0.5)
+    diff, p = tpz.paired_bootstrap(y, good, flat, np.repeat(np.arange(200), 20), n=200)
+    assert diff > 0 and p == 1.0
+    assert tpz.scores(y, flat)["bss"] == pytest.approx(0.0, abs=50)   # 평균 근처 상수 = 0 근처

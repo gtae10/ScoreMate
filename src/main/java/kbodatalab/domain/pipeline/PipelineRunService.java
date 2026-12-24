@@ -23,7 +23,7 @@ public class PipelineRunService {
 
     static final Map<String, String> STEP_LABELS = Map.of(
             "check_dataset", "버전 확인", "load_raw", "적재", "build_core", "변환", "build_aggregates", "집계",
-            "train_win_prob", "학습", "predictions", "예측", "validate_models", "검증");
+            "train_win_prob", "학습", "predictions", "예측", "validate_models", "검증", "pitch_zone", "투구 모델");
 
     private final JdbcTemplate jdbc;
 

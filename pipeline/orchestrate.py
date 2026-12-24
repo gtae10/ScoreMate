@@ -60,6 +60,9 @@ def default_steps(force=False, check=True, apply_dataset=False):
         Step("predictions", ["predictions.py"], incremental=True, after=("train_win_prob",)),
         Step("validate_models", ["validate_models.py"], incremental=True, after=("predictions",),
              artifact="artifacts/validation.json"),
+        # 투구 단위 존 안 확률 모델과 투수 제구 지표 (train_pitch_zone.py). 학습·검증이 함께라 수 분 걸린다
+        Step("pitch_zone", ["train_pitch_zone.py"], incremental=True, timeout=1800,
+             artifact="artifacts/pitch_zone_metrics.json"),
     ]
     return steps if check else steps[1:]
 

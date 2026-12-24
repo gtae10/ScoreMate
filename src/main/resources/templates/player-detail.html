@@ -160,6 +160,28 @@
     </dl>
     <p class="tm-note">데이터에 자책점 구분이 없어 평균자책점 대신 9이닝당 실점(자책 아닌 실점 포함)을 씁니다.</p>
 
+    <section class="tm-card pp-control" aria-labelledby="pp-ctrl" th:with="c=${t.control()}">
+      <div class="tm-card-head">
+        <h2 id="pp-ctrl" class="tm-h2">제구: 기대 대비 존 안 비율</h2>
+        <p class="tm-sub">같은 볼카운트·주자·점수·타자 상황에서 보통 투수가 존에 넣는 비율을 모델로 계산해 실제와 비교합니다.
+          그 시즌을 학습에 쓰지 않은 모델 값입니다.</p>
+      </div>
+      <th:block th:if="${c.current() != null}" th:with="z=${c.current()}">
+        <div class="pp-control-main">
+          <b class="pp-control-diff" th:classappend="|is-${z.tone()}|" th:text="${z.diff()}">+2.1%p</b>
+          <span class="pp-control-text">
+            실제 <b th:text="${z.actual()}">47.0%</b> · 기대 <b th:text="${z.expected()}">44.9%</b>
+            · <span th:text="|${z.of()}명 중 ${z.rank()}위 (300구 이상)|">150명 중 12위</span>
+          </span>
+        </div>
+      </th:block>
+      <p class="tm-empty" th:if="${c.current() == null}"
+         th:text="${p.season() == 2023} ? '2023은 데이터의 첫 시즌이라 앞선 시즌으로 학습한 기대값이 없습니다.' : '이 시즌은 투구가 300개 미만이라 계산하지 않았습니다.'">없음</p>
+      <ul class="pp-control-seasons" th:if="${#lists.size(c.seasons()) > 1}">
+        <li th:each="x : ${c.seasons()}"><span th:text="${x.season()}">2025</span> <b th:classappend="|is-${x.tone()}|" th:text="${x.diff()}">+1.0%p</b></li>
+      </ul>
+    </section>
+
     <section class="tm-card" aria-labelledby="pp-arsenal">
       <div class="tm-card-head">
         <h2 id="pp-arsenal" class="tm-h2">구종</h2>

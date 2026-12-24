@@ -52,4 +52,12 @@ class PlayerProfileServiceTest {
         assertThat(share.rows().get(2).get(2)).extracting("text", "level").containsExactly("75.0%", 4);
         assertThat(share.rows().get(4).get(4).text()).isEqualTo("25.0%");
     }
+
+    @Test
+    void 제구_지표는_실제_빼기_기대를_퍼센트포인트로_보여준다() {
+        var c = PlayerProfileService.ControlSeason.of(2026, 2000, 0.470, 0.449, 12, 150);
+        assertThat(c).extracting("actual", "expected", "diff", "tone").containsExactly("47.0%", "44.9%", "+2.1%p", "above");
+        assertThat(PlayerProfileService.ControlSeason.of(2026, 500, 0.40, 0.43, 140, 150).diff()).isEqualTo("−3.0%p");
+        assertThat(PlayerProfileService.ControlSeason.of(2026, 500, 0.445, 0.44, 70, 150).tone()).isEqualTo("even");
+    }
 }
