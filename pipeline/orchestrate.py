@@ -19,7 +19,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pymysql
@@ -223,6 +223,18 @@ def show_history(conn, limit=10):
             print(f"    {step:17} {st:8} {'시도 ' + str(attempts) if attempts > 1 else '':6} {note or ''}")
 
 
+def week_start(now):
+    """now 기준 가장 최근의 월요일 06:00 (예약 실행 시각)."""
+    start = (now - timedelta(days=now.weekday())).replace(hour=6, minute=0, second=0, microsecond=0)
+    return start if start <= now else start - timedelta(days=7)
+
+
+def done_this_week(conn, now=None):
+    since = week_start(now or datetime.now())
+    return query(conn, "SELECT COUNT(*) FROM pipeline_runs WHERE trigger_by = 'schedule' AND status = 'SUCCESS' "
+                       "AND started_at >= %s", (since,))[0][0] > 0
+
+
 def connect_with_retry(tries=10, wait=30):
     """예약 실행이 PC가 켜진 직후라 Docker(MySQL)가 아직 뜨는 중일 수 있어 몇 분 기다린다."""
     for attempt in range(1, tries + 1):
@@ -241,13 +253,22 @@ def main(argv=None):
     parser.add_argument("--no-check", action="store_true", help="데이터셋 새 버전 확인(네트워크)을 건너뜀")
     parser.add_argument("--trigger", default="manual", help="이력에 남길 실행 계기 (예약 작업은 schedule)")
     parser.add_argument("--history", nargs="?", const=10, type=int, help="최근 실행 이력 N개 출력")
+    parser.add_argument("--weekly", action="store_true",
+                        help="이번 주(월요일 06:00 이후) 성공한 예약 실행이 있으면 아무것도 하지 않음 (로그인 때 따라잡기용)")
     args = parser.parse_args(argv)
+    if sys.stdout is None:   # pythonw(창 없는 예약 실행): 출력을 로그 파일로
+        LOG_ROOT.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(LOG_ROOT / "scheduled.log", "a", encoding="utf-8", buffering=1)
+        print(f"=== {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(argv or sys.argv[1:])}")
     # 예약 작업처럼 콘솔이 없을 때 출력 인코딩 때문에 멈추지 않게 한다.
     sys.stdout.reconfigure(errors="replace")
     conn = connect_with_retry()
     require_tables(conn, "pipeline_runs", "pipeline_step_runs", "ingest_runs")
     if args.history is not None:
         show_history(conn, args.history)
+        return 0
+    if args.weekly and done_this_week(conn):
+        print(f"이번 주({week_start(datetime.now()):%m-%d %H:%M} 이후) 예약 실행이 이미 성공해서 건너뜁니다.")
         return 0
     options = " ".join(o for o, on in (("--force", args.force), ("--no-check", args.no_check)) if on)
     _, ok = run(conn, default_steps(args.force, not args.no_check), trigger=args.trigger, options=options,

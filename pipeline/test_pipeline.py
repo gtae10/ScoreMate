@@ -547,3 +547,17 @@ def test_실행기는_겹쳐_실행하지_않고_죽은_실행을_실패로_정�
     run_id, ok = orc.run(conn, [fake("a")], log_root=tmp_path)
     assert ok
     assert orc.query(conn, "SELECT status FROM pipeline_runs ORDER BY id") == (("FAILED",), ("SUCCESS",))
+
+
+def test_주간_따라잡기는_이번_주_월요일_6시_이후_성공한_예약_실행만_센다(conn):
+    assert orc.week_start(datetime(2026, 12, 28, 5, 59)) == datetime(2026, 12, 21, 6, 0)   # 월요일 6시 전
+    assert orc.week_start(datetime(2026, 12, 28, 6, 0)) == datetime(2026, 12, 28, 6, 0)
+    assert orc.week_start(datetime(2027, 1, 2, 23, 0)) == datetime(2026, 12, 28, 6, 0)    # 토요일
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO pipeline_runs (runner, trigger_by, status, started_at) VALUES (%s, %s, %s, %s)",
+                        [("orchestrate", "schedule", "FAILED", "2026-12-28 06:00:01"),
+                         ("orchestrate", "manual", "SUCCESS", "2026-12-28 09:00:00"),
+                         ("orchestrate", "schedule", "SUCCESS", "2026-12-25 06:00:00")])
+    conn.commit()
+    assert not orc.done_this_week(conn, datetime(2026, 12, 29, 9, 0))   # 실패·수동 실행은 안 셈 → 로그인 때 다시
+    assert orc.done_this_week(conn, datetime(2026, 12, 27, 9, 0))       # 지난주(12/21 기준) 예약 성공 있음
