@@ -695,3 +695,44 @@ main{
   .pl-details summary{ min-height: 44px; }
   .pl-table th:nth-child(3), .pl-table td:nth-child(3){ display:none; }
 }
+
+/* ---------- 선수별 승리 기여도 (WPA) ---------- */
+.wpa{ margin-top: 28px; }
+.wpa-title{ font-size: 19px; margin: 0 0 6px; letter-spacing: -0.01em; }
+.wpa-lead{ margin: 0 0 14px; font-size: 13.5px; line-height: 1.6; color: var(--text-dim); max-width: 68ch; word-break: keep-all; }
+.wpa-filters{ display:flex; flex-wrap:wrap; gap: 8px 16px; margin-bottom: 12px; }
+.pill-group{ display:flex; flex-wrap:wrap; gap: 6px; }
+.pill{
+  display:inline-flex; align-items:center; min-height: 36px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--bg-elevated);
+  font-size: 13.5px; font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.pill:hover{ color: var(--text); border-color: #333a4c; }
+.pill.active{ background: var(--accent); border-color: var(--accent); color: #1a1206; }
+.pill:focus-visible, .wpa-moment:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+.wpa-empty{ color: var(--text-dim); font-size: 14px; }
+
+.wpa-list{ list-style:none; margin:0; padding:0; background: var(--bg-row); border: 1px solid var(--border); border-radius: 14px; overflow:hidden; }
+.wpa-row{ display:flex; align-items:flex-start; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.wpa-row:first-child{ border-top: none; }
+.wpa-rank{ width: 22px; flex: 0 0 auto; padding-top: 4px; text-align:right; font-family:'Roboto Mono',monospace; font-size: 13px; color: var(--text-dim); }
+.wpa-row .crest{ margin-top: 1px; }
+.wpa-who{ flex: 1; min-width: 0; }
+.wpa-name{ font-weight: 700; font-size: 15px; }
+.wpa-team{ font-weight: 500; font-size: 12.5px; color: var(--text-dim); margin-left: 4px; }
+.wpa-sub{ display:flex; flex-wrap:wrap; gap: 2px 10px; margin-top: 2px; font-size: 12.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.wpa-moment{
+  display:inline-flex; flex-wrap:wrap; align-items:center; gap: 4px 8px; margin-top: 6px;
+  font-size: 12.5px; color: var(--text); padding: 3px 0; border-radius: 4px;
+}
+.wpa-moment::before{ content:"결정적 타석"; font-size: 11px; font-weight: 700; color: #1a1206; background: var(--accent); border-radius: 4px; padding: 1px 6px; }
+.wpa-moment:hover span:first-child{ text-decoration: underline; text-underline-offset: 3px; }
+.wpa-point{ color: #5fd39a; font-variant-numeric: tabular-nums; font-weight: 600; }
+.wpa-value{ flex: 0 0 auto; padding-top: 1px; font-family:'Roboto Mono',monospace; font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px){
+  .pill{ min-height: 44px; }
+  .wpa-row{ gap: 10px; padding: 12px 12px; }
+  .wpa-value{ font-size: 16px; }
+}

@@ -77,17 +77,19 @@ class PageControllerTest {
     void 선수_검색_페이지가_검색어_없이도_정상_렌더링된다() {
         Model model = new ExtendedModelMap();
 
-        String view = playerPageController.players(null, model);
+        String view = playerPageController.players(null, null, "batter", model);
 
         assertThat(view).isEqualTo("players");
         assertThat(model.getAttribute("searched")).isEqualTo(false);
+        assertThat(model.containsAttribute("wpaLeaders")).isTrue();
+        assertThat(model.getAttribute("wpaRole")).isEqualTo("batter");
     }
 
     @Test
     void 선수_검색_페이지가_검색어와_함께_정상_렌더링된다() {
         Model model = new ExtendedModelMap();
 
-        String view = playerPageController.players("김", model);
+        String view = playerPageController.players("김", null, "batter", model);
 
         assertThat(view).isEqualTo("players");
         assertThat(model.getAttribute("searched")).isEqualTo(true);

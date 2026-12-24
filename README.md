@@ -40,7 +40,7 @@ people · games · plate_appearances · pitches (+ 코드 테이블)
    ├─▶ pipeline/build_aggregates.py 시즌 기록·득점 기대값·구종 평균 + 원본과 대조 검증
    ├─▶ pipeline/train_win_prob.py   승리 확률 모델 (시간순 교차 검증)
    ├─▶ pipeline/predictions.py      경기 전 예측(Elo, Elo + 선발) + 선발 정보 + 타석별 승리 확률 저장, 버전별 채점
-   └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판·선발·승리 확률 곡선), 순위, 선수, 파이프라인 실행 이력
+   └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판·선발·승리 확률 곡선), 순위, 선수·승리 기여도(WPA) 순위, 파이프라인 실행 이력
 
 pipeline/orchestrate.py   위 단계를 순서대로 실행 + 실행 이력(pipeline_runs). 매주 월요일 06:00 예약 실행
 ```
@@ -172,7 +172,7 @@ src/main/java/kbodatalab/
 
 ```bash
 ./gradlew test                         # Java: 빈 DB 마이그레이션 재현, 화면, 경기 동기화 등
-cd pipeline && .venv/Scripts/python -m pytest   # Python 40개: 적재 멱등성, 잘못된 데이터 거부, 변환·집계 검증, 모델 성질, 예측 저장, 실행기
+cd pipeline && .venv/Scripts/python -m pytest   # Python 41개: 적재 멱등성, 잘못된 데이터 거부, 변환·집계 검증, 모델 성질, 예측 저장, WPA, 실행기
 ```
 DB 테스트는 임시 DB를 만들었다가 지우므로 개발 DB를 건드리지 않습니다.
 GitHub Actions(`.github/workflows/ci.yml`)가 push마다 빈 MySQL에서 두 테스트를 모두 돌립니다. 비밀번호는 실행마다 새로 만들어 씁니다.
@@ -180,4 +180,4 @@ GitHub Actions(`.github/workflows/ci.yml`)가 push마다 빈 MySQL에서 두 테
 
 ## 남은 일
 로드맵(CI → 증분 처리 → 집계 → 예측 재설계 → 오케스트레이션 → 마무리)은 모두 끝났습니다.
-남은 일(선수별 승리 기여도 등)과 돌아보기는 [docs/retrospective.md](docs/retrospective.md)에 있습니다.
+남은 일과 돌아보기는 [docs/retrospective.md](docs/retrospective.md)에 있습니다.

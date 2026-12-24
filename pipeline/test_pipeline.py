@@ -404,12 +404,20 @@ def test_저장값_검증은_빠진_예측과_다른_지표를_잡는다(conn, s
     pr.run_pregame(conn, params=dict(k=4, home_adv=10, carry=0.67))
     artifact = tmp_path / "win_prob.joblib"
     joblib.dump({"model": ConstantModel(), "features": FEATURES}, artifact)
-    pr.run_ingame(conn, artifact)
+    mid, _ = pr.run_ingame(conn, artifact)
+    assert pr.run_wpa(conn, mid) > 0
     assert pr.verify_stored(conn) == []
+    with conn.cursor() as cur:  # WPA 합계가 틀어진 상황 (타자 + 투수 ≠ 0)
+        cur.execute("UPDATE season_wpa SET wpa = wpa + 0.1 WHERE role = 'BATTER' LIMIT 1")
+    conn.commit()
+    assert [p for p in pr.verify_stored(conn) if "0이어야 함" in p]
+    pr.run_wpa(conn, mid)
     with conn.cursor() as cur:  # 저장 중 한 행이 빠진 상황
         cur.execute("DELETE FROM pa_win_probs LIMIT 1")
     conn.commit()
-    assert pr.verify_stored(conn) == ["승리 확률이 없는 타석 1개"]
+    problems = pr.verify_stored(conn)
+    assert problems[0] == "승리 확률이 없는 타석 1개"
+    assert any("WPA 2023 BATTER" in p for p in problems)   # WPA도 다시 만들어야 맞음
     # 반올림 저장 때처럼 기록과 다시 계산한 값이 어긋나면 잡는다 (0.0009 차이)
     problems = []
     pr.compare(problems, "경기 중 2026", {"log_loss": 0.4646}, {"log_loss": 0.4655})
@@ -598,3 +606,20 @@ def test_예약_실행의_자동_갱신은_master에서만_lock_파일_하나를
     assert update_dataset.main(["--apply", "--commit"], get=fake_hub("d" * 40, {2025: "h25", 2026: "d"}),
                                lock_path=lock_file) == update_dataset.NEW_VERSION
     assert dataset.load_lock(lock_file)["revision"] == "c" * 40
+
+
+def test_WPA는_다음_타석_승률과의_차이를_공격팀_쪽으로_주고_투수는_반대다():
+    # 한 경기 3타석: 1회초(원정 공격) 0.50 → 1회말 0.40 → 2회초 0.70 → 경기 결과 홈 승리(1.0)
+    df = pd.DataFrame({"game_id": 1, "pa_no": [1, 2, 3], "season": 2026, "is_bottom": [0, 1, 0],
+                       "batter_id": [10, 20, 11], "pitcher_id": [21, 12, 21], "home_team_id": 100, "away_team_id": 200,
+                       "home_score": 3, "away_score": 1, "p0": [0.5, 0.4, 0.7]})
+    d = pr.pa_wpa(df)
+    assert d.delta.round(6).tolist() == [-0.1, 0.3, 0.3]
+    assert d.wpa.round(6).tolist() == [0.1, 0.3, -0.3]         # 원정 타자는 홈 승률이 떨어질수록 +
+    assert d.delta.sum() == pytest.approx(1.0 - 0.5)            # 경기 결과 - 첫 타석 승률
+    s = pr.season_wpa(d).set_index(["role", "person"])
+    assert s.loc[("BATTER", 10), "wpa"] == pytest.approx(0.1)
+    assert s.loc[("PITCHER", 21), "wpa"] == pytest.approx(-0.1 + 0.3)  # 1·3타석 상대
+    assert s.loc[("PITCHER", 21), ["pa", "team"]].tolist() == [2, 100]
+    assert s.loc[("PITCHER", 21), ["game_id", "pa_no"]].tolist() == [1, 3]  # 가장 컸던 타석
+    assert s.wpa.sum() == pytest.approx(0.0)                     # 타자 합계 + 투수 합계 = 0

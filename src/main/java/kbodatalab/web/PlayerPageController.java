@@ -1,6 +1,7 @@
 package kbodatalab.web;
 
 import kbodatalab.domain.player.PlayerService;
+import kbodatalab.domain.prediction.WpaService;
 import kbodatalab.dto.response.PlayerRecordResponse;
 import kbodatalab.dto.response.PlayerResponse;
 import lombok.RequiredArgsConstructor;
@@ -16,10 +17,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class PlayerPageController {
 
+    static final int WPA_LIMIT = 15;
+
     private final PlayerService playerService;
+    private final WpaService wpaService;
 
     @GetMapping("/players")
-    public String players(@RequestParam(required = false) String q, Model model) {
+    public String players(@RequestParam(required = false) String q,
+                          @RequestParam(required = false) Integer season,
+                          @RequestParam(required = false, defaultValue = "batter") String role, Model model) {
         List<PlayerResponse> results = (q != null && !q.isBlank())
                 ? playerService.search(q)
                 : List.of();
@@ -27,6 +33,17 @@ public class PlayerPageController {
         model.addAttribute("query", q);
         model.addAttribute("results", results);
         model.addAttribute("searched", q != null && !q.isBlank());
+
+        // 선수별 승리 기여도(WPA) 시즌 순위. 시즌이 없거나 잘못되면 가장 최근 시즌.
+        List<Integer> seasons = wpaService.seasons();
+        int wpaSeason = (season != null && seasons.contains(season)) ? season : seasons.isEmpty() ? 0 : seasons.get(0);
+        boolean pitcher = "pitcher".equals(role);
+        model.addAttribute("wpaSeasons", seasons);
+        model.addAttribute("wpaSeason", wpaSeason);
+        model.addAttribute("wpaRole", pitcher ? "pitcher" : "batter");
+        model.addAttribute("wpaLeaders", seasons.isEmpty() ? List.of()
+                : wpaService.leaders(wpaSeason, pitcher ? "PITCHER" : "BATTER", WPA_LIMIT).stream()
+                        .map(l -> new WpaRow(l, TeamBadgeMapper.badgeFor(l.teamName()))).toList());
 
         return "players";
     }
@@ -45,5 +62,8 @@ public class PlayerPageController {
         model.addAttribute("isPitcher", "PITCHER".equals(player.position()));
 
         return "player-detail";
+    }
+
+    public record WpaRow(WpaService.Leader leader, TeamBadgeMapper.TeamBadge badge) {
     }
 }

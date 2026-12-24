@@ -329,6 +329,103 @@ def run_ingame(conn, artifact=HERE / "artifacts" / "win_prob.joblib"):
     return mid, len(pa)
 
 
+
+# ---------- 선수별 승리 기여도 (WPA) ----------
+
+WPA_QUERY = """
+    SELECT pa.game_id, pa.pa_no, g.season, pa.is_bottom, pa.batter_id, pa.pitcher_id,
+           g.home_team_id, g.away_team_id, g.home_score, g.away_score, w.home_win_prob p0
+    FROM plate_appearances pa
+    JOIN games g ON g.id = pa.game_id
+    JOIN pa_win_probs w ON w.game_id = pa.game_id AND w.pa_no = pa.pa_no AND w.model_version_id = %s
+    WHERE g.league = 'KBO' AND g.source_game_id IS NOT NULL AND g.home_score IS NOT NULL"""
+
+
+def pa_wpa(df):
+    """타석별 WPA. 다음 타석 시작 때 홈 승률 - 이번 타석 시작 때 홈 승률, 마지막 타석은 경기 결과와 비교한다.
+
+    홈 승률의 변화(delta)를 공격팀 쪽 부호로 바꾼 값이 타자의 WPA이고, 투수는 그 반대다.
+    한 경기의 delta를 모두 더하면 (경기 결과 - 첫 타석 승률)이 된다.
+    """
+    d = df.sort_values(["game_id", "pa_no"]).reset_index(drop=True)
+    result = np.where(d.home_score > d.away_score, 1.0, np.where(d.home_score < d.away_score, 0.0, 0.5))
+    p1 = d.groupby("game_id").p0.shift(-1)
+    d["delta"] = p1.fillna(pd.Series(result, index=d.index)) - d.p0
+    bottom = d.is_bottom.astype(bool).to_numpy()
+    d["wpa"] = np.where(bottom, 1.0, -1.0) * d.delta
+    d["bat_team"] = np.where(bottom, d.home_team_id, d.away_team_id)
+    d["pit_team"] = np.where(bottom, d.away_team_id, d.home_team_id)
+    return d
+
+
+def season_wpa(d):
+    """(season, role, person_id)별 합계와 가장 컸던 타석. 팀은 그 시즌 타석이 가장 많은 팀."""
+    out = []
+    for role, person, team, sign in (("BATTER", "batter_id", "bat_team", 1.0), ("PITCHER", "pitcher_id", "pit_team", -1.0)):
+        x = d.assign(v=sign * d.wpa, person=d[person], team=d[team])
+        g = x.groupby(["season", "person"])
+        agg = g.v.agg(pa="size", wpa="sum", wpa_plus=lambda v: v[v > 0].sum(), wpa_minus=lambda v: v[v < 0].sum())
+        best = x.loc[g.v.idxmax(), ["season", "person", "game_id", "pa_no", "v"]].set_index(["season", "person"])
+        team = x.groupby(["season", "person", "team"]).size().reset_index(name="n") \
+            .sort_values(["n", "team"], ascending=[False, True]).drop_duplicates(["season", "person"]) \
+            .set_index(["season", "person"]).team
+        agg = agg.join(best).join(team).reset_index()
+        agg["role"] = role
+        out.append(agg)
+    return pd.concat(out, ignore_index=True)
+
+
+def run_wpa(conn, mid):
+    """최신 경기 중 모델(mid)의 타석별 승률로 season_wpa를 다시 만든다. 저장 전에 합계 규칙을 확인한다."""
+    with conn.cursor() as cur:
+        cur.execute(WPA_QUERY, (mid,))
+        df = pd.DataFrame(cur.fetchall(), columns=[c[0] for c in cur.description])
+    if df.empty:
+        return 0
+    df["p0"] = df.p0.astype(float)
+    d = pa_wpa(df)
+    per_game = d.groupby("game_id").agg(delta=("delta", "sum"), first=("p0", "first"), hs=("home_score", "first"),
+                                        as_=("away_score", "first"))
+    expected = np.where(per_game.hs > per_game.as_, 1.0, np.where(per_game.hs < per_game.as_, 0.0, 0.5)) - per_game["first"]
+    if not np.allclose(per_game.delta, expected, atol=1e-9):
+        raise ValueError("WPA 검증 실패: 경기별 승률 변화의 합이 (결과 - 첫 타석 승률)과 다름")
+    s = season_wpa(d)
+    rows = [(int(r.season), r.role, int(r.person), None if pd.isna(r.team) else int(r.team), int(r.pa), float(r.wpa),
+             float(r.wpa_plus), float(r.wpa_minus), int(r.game_id), int(r.pa_no), float(r.v), mid)
+            for r in s.itertuples()]
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM season_wpa")
+        insert_many(conn, "INSERT INTO season_wpa VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return len(rows)
+
+
+def verify_wpa(conn, problems):
+    """저장한 WPA가 같은 모델의 타석 수와 맞고, 시즌마다 타자 합계 + 투수 합계 = 0인지 본다."""
+    mid, _ = latest_model(conn, "INGAME")
+    w = fetch(conn, "SELECT season, role, SUM(pa) pa, SUM(wpa) wpa, MIN(model_version_id) m1, MAX(model_version_id) m2 "
+                    "FROM season_wpa GROUP BY season, role", ())
+    n = fetch(conn, "SELECT g.season, COUNT(*) n FROM pa_win_probs w JOIN games g ON g.id = w.game_id "
+                    "WHERE w.model_version_id = %s AND g.home_score IS NOT NULL GROUP BY g.season", (mid,))
+    if w.empty:
+        return problems + ["선수별 WPA가 없습니다"]
+    if (w.m1 != mid).any() or (w.m2 != mid).any():
+        problems.append("선수별 WPA가 최신 경기 중 모델로 만든 값이 아닙니다")
+    for season, x in w.groupby("season"):
+        total = float(x.wpa.astype(float).sum())
+        if abs(total) > 1e-6:
+            problems.append(f"WPA {season}: 타자 합계 + 투수 합계 = {total:.6f} (0이어야 함)")
+        expected = n.loc[n.season == season, "n"]
+        for role, pa in zip(x.role, x.pa.astype(int)):
+            if expected.empty or pa != int(expected.iloc[0]):
+                problems.append(f"WPA {season} {role}: 타석 {pa}, 승률이 있는 타석 {expected.tolist()}")
+    return problems
+
+
 # ---------- 저장값 검증 ----------
 
 TOLERANCE = 1e-4  # 다시 계산한 지표는 scores()가 소수 4자리로 반올림한다 (반올림 저장 때 차이는 0.0009였다)
@@ -367,7 +464,7 @@ def verify_stored(conn):
                 return ["경기 전 예측 모델이 없습니다"]
             continue  # elo_sp는 학습할 경기가 모자라면(테스트용 일부 데이터) 만들지 않는다
         verify_pregame(conn, problems, name, mid, metrics, key)
-    return verify_ingame(conn, problems)
+    return verify_wpa(conn, verify_ingame(conn, problems))
 
 
 def verify_pregame(conn, problems, name, mid, metrics, key):
@@ -408,7 +505,7 @@ def verify_ingame(conn, problems):
 def main():
     conn = connect()
     require_tables(conn, "games", "plate_appearances", "model_versions", "game_predictions", "pa_win_probs",
-                   "game_starters")
+                   "game_starters", "season_wpa")
     t = datetime.now()
     mid, params, m = run_pregame(conn)
     print(f"경기 전 예측(Elo) 저장: 모델 {mid}, 설정 {params} ({(datetime.now() - t).total_seconds():.0f}초)")
@@ -438,6 +535,9 @@ def main():
     t = datetime.now()
     mid, n = run_ingame(conn)
     print(f"경기 중 예측 저장: 모델 {mid}, 타석 {n:,}개 ({(datetime.now() - t).total_seconds():.0f}초)")
+    t = datetime.now()
+    n = run_wpa(conn, mid)
+    print(f"선수별 WPA 저장: {n:,}행 ({(datetime.now() - t).total_seconds():.0f}초)")
     problems = verify_stored(conn)
     for problem in problems:
         print(f"검증 실패: {problem}", file=sys.stderr)

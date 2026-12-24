@@ -59,6 +59,50 @@
       </div>
     </div>
   </div>
+  <section class="wpa" aria-labelledby="wpa-title">
+    <div class="wpa-head">
+      <div>
+        <h2 id="wpa-title" class="wpa-title">승리 기여도 (WPA)</h2>
+        <p class="wpa-lead">타석마다 팀의 승리 확률을 얼마나 바꿨는지 더한 값입니다. +1.00은 혼자서 1승만큼 끌어올렸다는 뜻이고, 투수는 상대 타석의 반대 부호를 받습니다.</p>
+      </div>
+    </div>
+
+    <div class="wpa-filters" th:unless="${#lists.isEmpty(wpaSeasons)}">
+      <nav class="pill-group" aria-label="시즌">
+        <a class="pill" th:each="s : ${wpaSeasons}" th:text="${s}"
+           th:href="@{/players(season=${s}, role=${wpaRole})}"
+           th:classappend="${s == wpaSeason} ? 'active'" th:attr="aria-current=${s == wpaSeason} ? 'page' : null">2026</a>
+      </nav>
+      <nav class="pill-group" aria-label="구분">
+        <a class="pill" th:href="@{/players(season=${wpaSeason}, role='batter')}" th:classappend="${wpaRole == 'batter'} ? 'active'"
+           th:attr="aria-current=${wpaRole == 'batter'} ? 'page' : null">타자</a>
+        <a class="pill" th:href="@{/players(season=${wpaSeason}, role='pitcher')}" th:classappend="${wpaRole == 'pitcher'} ? 'active'"
+           th:attr="aria-current=${wpaRole == 'pitcher'} ? 'page' : null">투수</a>
+      </nav>
+    </div>
+
+    <p class="wpa-empty" th:if="${#lists.isEmpty(wpaLeaders)}">아직 계산된 WPA가 없습니다. 파이프라인(predictions.py)을 실행하면 나타납니다.</p>
+
+    <ol class="wpa-list" th:unless="${#lists.isEmpty(wpaLeaders)}">
+      <li class="wpa-row" th:each="row : ${wpaLeaders}" th:with="l=${row.leader()}">
+        <span class="wpa-rank" th:text="${l.rank()}">1</span>
+        <span class="crest" th:style="|background:${row.badge().color()}|" th:text="${row.badge().code()}" aria-hidden="true">KW</span>
+        <div class="wpa-who">
+          <div class="wpa-name"><span th:text="${l.name()}">선수</span> <span class="wpa-team" th:text="${l.teamName()}">키움</span></div>
+          <div class="wpa-sub">
+            <span th:text="|${wpaRole == 'pitcher' ? '상대 타석' : '타석'} ${l.pa()}|">타석 523</span>
+            <span th:text="|${l.plus()} / ${l.minus()}|">+6.10 / −4.00</span>
+          </div>
+          <a class="wpa-moment" th:if="${l.bestGameId() != null and l.bestMoment() != null}"
+             th:href="@{/matches/{id}(id=${l.bestGameId()})}">
+            <span th:text="${l.bestMoment()}">8월 4일 9회말 홈런</span>
+            <span class="wpa-point" th:text="${l.bestPoint()}">+42%p</span>
+          </a>
+        </div>
+        <span class="wpa-value" th:text="${l.wpa()}">+3.21</span>
+      </li>
+    </ol>
+  </section>
 </main>
 
 
