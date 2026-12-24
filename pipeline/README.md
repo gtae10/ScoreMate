@@ -20,6 +20,15 @@ py -3.13 -m venv .venv
 .venv/Scripts/python -m pytest           # 테스트 (DB가 떠 있어야 함, 임시 DB를 만들고 지움)
 ```
 
+한 번에 실행하고 이력을 남기려면 (단계·건너뛰기 규칙·Prefect 비교는 [../docs/orchestration.md](../docs/orchestration.md)):
+
+```bash
+.venv/Scripts/python orchestrate.py              # 바뀐 것만 처리, 실패하면 뒤 단계 중단
+.venv/Scripts/python orchestrate.py --force      # 전부 다시
+.venv/Scripts/python orchestrate.py --history    # 최근 실행 이력
+.venv/Scripts/python -m pip install -r requirements-prefect.txt && .venv/Scripts/python prefect_flow.py   # 같은 흐름을 Prefect로
+```
+
 시즌별로 나눠 동시에 돌릴 수 있습니다: `load_pitches.py 2023`, `load_pitches.py 2024` ...
 
 ### 데이터셋 새 버전 반영 (증분 처리)

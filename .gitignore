@@ -50,3 +50,6 @@ __pycache__/
 
 # DB 백업 (회원 정보가 들어갈 수 있음)
 backups/
+
+pipeline/logs/
+pipeline/.prefect/

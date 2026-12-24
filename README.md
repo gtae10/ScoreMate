@@ -18,10 +18,11 @@ KBO(한국프로야구) 투구 단위 공개 데이터를 **적재 → 정규화
 | 변환 검증 | 원본과 7가지 항목 대조 (경기·타석·투구 수, 주자, 구단, 득점 합계, 선수별 타격 기록) |
 | 튜닝 | 투수 구종 분포 조회 150.7 → 16.1 ms, 전체 변환 3분 11초 → 1분 49초 ([상세](docs/query-tuning.md)) |
 | 모델 | 승리 확률(로지스틱): 2026 테스트 log loss 0.465, AUC 0.855. 점수 차만 쓴 기준보다 나음 |
-| 스키마 관리 | Flyway V1~V5. 빈 DB에 전부 적용해 엔티티와 맞는지 테스트 |
+| 스키마 관리 | Flyway V1~V9. 빈 DB에 전부 적용해 엔티티와 맞는지 테스트 |
 | 예측 | 경기 전 Elo + 선발 투수: 적중률 2025 57.7%, 2026 59.3%. Elo만 쓸 때(54.3%, 56.3%)보다 두 시즌 모두 확실히 개선. 불펜·타선·일정·날씨 등 8가지는 시험했지만 효과가 없어 뺌 ([채점](docs/predictions.md)). 저장값에서 지표를 다시 계산해 검증. 경기 상세에 선발 투수와 승리 확률 곡선 |
 | 집계 계층 | 시즌별 타자·투수 기록, 득점 기대값 표(RE24), 구종 평균. 원본에서 따로 계산한 값과 선수·칸 단위로 대조 |
 | 증분 처리 | 데이터셋 버전을 lock 파일로 고정하고, 바뀐 시즌만 다시 적재·변환. 바뀐 게 없으면 약 6초 |
+| 오케스트레이션 | 적재 → 변환 → 집계 → 학습 → 예측 → 검증을 명령 하나로. 단계별 이력(DB), 실패하면 뒤 단계 중단, 바뀐 게 없으면 학습 건너뜀. Prefect와 비교해 가벼운 직접 구현을 기본으로 둠 ([비교](docs/orchestration.md)) |
 | CI | push마다 GitHub Actions가 같은 docker-compose로 MySQL을 띄워 Java·Python 테스트 실행 |
 
 ## 데이터 흐름
@@ -37,6 +38,7 @@ people · games · plate_appearances · pitches (+ 코드 테이블)
    ├─▶ pipeline/build_aggregates.py 시즌 기록·득점 기대값·구종 평균 + 원본과 대조 검증
    ├─▶ pipeline/train_win_prob.py   승리 확률 모델 (시간순 교차 검증)
    ├─▶ pipeline/predictions.py      경기 전 예측(Elo, Elo + 선발) + 선발 정보 + 타석별 승리 확률 저장, 버전별 채점
+   ├─▶ pipeline/orchestrate.py     위 단계를 순서대로 실행 + 실행 이력(pipeline_runs)
    └─▶ Spring Boot 웹 화면         날짜별 경기, 경기 상세(점수판), 순위, 선수
 ```
 
@@ -100,6 +102,7 @@ MySQL 8.4가 `127.0.0.1:3307`에 뜨고, `kbodatalab` DB와 계정이 `.env` 값
 
 ### 5. 데이터 적재·변환·학습
 [pipeline/README.md](pipeline/README.md)를 따릅니다(적재 약 1분, 변환 약 2분, 집계 약 1분 40초).
+한 번에 실행하려면 `pipeline/.venv/Scripts/python pipeline/orchestrate.py` ([docs/orchestration.md](docs/orchestration.md)).
 
 ### 6. 웹 화면
 ```bash
@@ -127,13 +130,15 @@ python scripts/db_backup.py restore backups/<파일>.sql.gz [--database 이름] 
 - [pipeline/README.md](pipeline/README.md): 적재·변환·모델 실행 방법과 지표
 - [docs/removals-2026-12.md](docs/removals-2026-12.md): 방향 전환 때 지운 것과 근거
 - [docs/predictions.md](docs/predictions.md): 경기 전·경기 중 예측과 채점
+- [docs/orchestration.md](docs/orchestration.md): 파이프라인 한 번에 실행, 실행 이력, Prefect와 비교
 
 ## 구조
 
 ```
 pipeline/              데이터 파이프라인 (Python): 적재, 변환, 모델, 벤치마크, 테스트
 scripts/db_backup.py   DB 백업·복원
-src/main/resources/db/migration/   Flyway 마이그레이션 V1~V5
+scripts/register_schedule.ps1   파이프라인 예약 실행 등록 (Windows 작업 스케줄러)
+src/main/resources/db/migration/   Flyway 마이그레이션 V1~V9
 src/main/java/kbodatalab/
   domain/match/        경기 (games + 실시간 상태 game_live_states)
   domain/team/         구단, 순위표
@@ -142,7 +147,7 @@ src/main/java/kbodatalab/
   crawler/             KBO 크롤러 (기본 꺼짐, 승인 전에는 실행하지 않음)
 ```
 
-기술: Java 17, Spring Boot 4.1, Spring Data JPA, Thymeleaf, Flyway, MySQL 8.4(Docker) / Python 3, pandas, PyMySQL, scikit-learn, pytest
+기술: Java 17, Spring Boot 4.1, Spring Data JPA, Thymeleaf, Flyway, MySQL 8.4(Docker) / Python 3, pandas, PyMySQL, scikit-learn, pytest, Prefect(선택)
 
 ## API
 

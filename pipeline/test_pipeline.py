@@ -482,3 +482,68 @@ def test_선발_모델은_학습할_경기가_모자라면_만들지_않는다(c
     mid, _ = pr.run_pregame_sp(conn, pr.load_games(conn), dict(k=4, home_adv=10, carry=0.67))
     assert mid is None
     assert query(conn, "SELECT COUNT(*) FROM game_starters") == ((0,),)
+
+
+import time
+from datetime import datetime
+
+import orchestrate as orc
+
+
+def fake(name, code="", **kw):
+    return orc.Step(name, ["-c", code or "print('ok')"], **kw)
+
+
+def steps_of(conn, run_id):
+    return orc.query(conn, "SELECT step, status, attempts FROM pipeline_step_runs WHERE run_id = %s ORDER BY seq",
+                 (run_id,))
+
+
+def test_실행기는_실패한_단계_뒤를_실행하지_않고_이력에_남긴다(conn, tmp_path):
+    steps = [fake("a"), fake("b", "import sys; sys.exit(3)"), fake("c")]
+    run_id, ok = orc.run(conn, steps, log_root=tmp_path)
+    assert not ok
+    assert steps_of(conn, run_id) == (("a", "SUCCESS", 1), ("b", "FAILED", 1), ("c", "NOT_RUN", 0))
+    assert orc.query(conn, "SELECT status, error FROM pipeline_runs WHERE id = %s", (run_id,)) == (("FAILED", "b 실패"),)
+    assert (tmp_path / next(p.name for p in tmp_path.iterdir()) / "01-a.log").read_text(encoding="utf-8").count("ok")
+
+
+def test_실행기는_재시도하고_성공으로_보는_종료_코드를_따른다(conn, tmp_path):
+    mark = (tmp_path / "mark").as_posix()
+    flaky = f"import os, sys; os.path.exists({mark!r}) or (open({mark!r}, 'w').close(), sys.exit(1))"
+    steps = [fake("flaky", flaky, retries=2), fake("new_version", "import sys; sys.exit(10)", ok_codes={0: None, 10: "새 버전"})]
+    run_id, ok = orc.run(conn, steps, log_root=tmp_path, executor=lambda s, p: orc.execute_with_retry(s, p, delay=0))
+    assert ok
+    assert steps_of(conn, run_id) == (("flaky", "SUCCESS", 2), ("new_version", "SUCCESS", 1))
+
+
+def test_실행기는_앞_단계가_새로_처리한_게_없으면_학습_단계를_건너뛴다(conn, tmp_path):
+    model = lambda: [fake("model", incremental=True)]
+    first, _ = orc.run(conn, model(), log_root=tmp_path)
+    second, _ = orc.run(conn, model(), log_root=tmp_path)
+    time.sleep(0.01)
+    with conn.cursor() as cur:   # 변환이 새로 성공했다
+        now = datetime.now()   # 실제 스크립트처럼 Python 시계로 기록한다
+        cur.execute("INSERT INTO ingest_runs (job, season, revision, status, started_at, finished_at) "
+                    "VALUES ('build_core', 2023, 'x', 'SUCCESS', %s, %s)", (now, now))
+    conn.commit()
+    third, _ = orc.run(conn, model(), log_root=tmp_path)
+    forced, _ = orc.run(conn, model(), log_root=tmp_path, force=True)
+    assert [steps_of(conn, r)[0][1] for r in (first, second, third, forced)] == ["SUCCESS", "SKIPPED", "SUCCESS", "SUCCESS"]
+
+
+def test_실행기는_겹쳐_실행하지_않고_죽은_실행을_실패로_정리한다(conn, tmp_path):
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO pipeline_runs (runner, trigger_by, status, started_at) "
+                    "VALUES ('orchestrate', 'manual', 'RUNNING', NOW(3))")
+    conn.commit()
+    root = dict(user="root", password=load_env()["DB_ROOT_PASSWORD"])
+    other = connect(**root, database="kbodatalab_test")
+    try:
+        assert orc.query(other, "SELECT GET_LOCK(%s, 0)", (orc.lock_name(other),)) == ((1,),)
+        assert orc.run(conn, [fake("a")], log_root=tmp_path) == (None, False)
+    finally:
+        other.close()   # 연결이 끊기면 잠금도 풀린다
+    run_id, ok = orc.run(conn, [fake("a")], log_root=tmp_path)
+    assert ok
+    assert orc.query(conn, "SELECT status FROM pipeline_runs ORDER BY id") == (("FAILED",), ("SUCCESS",))
