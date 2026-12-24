@@ -26,16 +26,21 @@ public class WpaService {
 
     /** role: BATTER 또는 PITCHER. WPA가 큰 순서. */
     public List<Leader> leaders(int season, String role, int limit) {
+        return leaders(season, role, limit, null);
+    }
+
+    /** teamId가 있으면 그 팀(그 시즌 타석이 가장 많은 팀) 선수만. */
+    public List<Leader> leaders(int season, String role, int limit, Long teamId) {
         return jdbc.query("""
                 SELECT p.name, t.name, w.pa, w.wpa, w.wpa_plus, w.wpa_minus,
-                       w.best_game_id, w.best_wpa, g.game_date, pa.inning, pa.is_bottom, e.name_ko
+                       w.best_game_id, w.best_wpa, g.game_date, pa.inning, pa.is_bottom, e.name_ko, w.person_id
                 FROM season_wpa w
                 JOIN people p ON p.id = w.person_id
                 LEFT JOIN teams t ON t.id = w.team_id
                 LEFT JOIN games g ON g.id = w.best_game_id
                 LEFT JOIN plate_appearances pa ON pa.game_id = w.best_game_id AND pa.pa_no = w.best_pa_no
                 LEFT JOIN event_types e ON e.code = pa.event_code
-                WHERE w.season = ? AND w.role = ?
+                WHERE w.season = ? AND w.role = ? AND (? IS NULL OR w.team_id = ?)
                 ORDER BY w.wpa DESC, w.person_id
                 LIMIT ?""",
                 (rs, i) -> new Leader(i + 1, rs.getString(1), rs.getString(2), rs.getInt(3),
@@ -43,8 +48,8 @@ public class WpaService {
                         (Long) rs.getObject(7, Long.class),
                         momentText(rs.getObject(9, LocalDate.class), (Integer) rs.getObject(10, Integer.class),
                                 rs.getBoolean(11), rs.getString(12), "BATTER".equals(role)),
-                        pointText(rs.getDouble(8))),
-                season, role, limit);
+                        pointText(rs.getDouble(8)), rs.getLong(13)),
+                season, role, teamId, teamId, limit);
     }
 
     /** +3.21 / -0.40 (소수 둘째 자리, 부호 항상 표시) */
@@ -69,6 +74,6 @@ public class WpaService {
     }
 
     public record Leader(int rank, String name, String teamName, int pa, String wpa, String plus, String minus,
-                         Long bestGameId, String bestMoment, String bestPoint) {
+                         Long bestGameId, String bestMoment, String bestPoint, long personId) {
     }
 }

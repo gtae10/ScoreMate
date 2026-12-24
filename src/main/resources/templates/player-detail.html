@@ -6,7 +6,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" th:href="@{/css/styles.css}" />
-  <title th:text="${player.name} + ' - KBO Data Lab'">선수 - KBO Data Lab</title>
+  <title th:text="|KBO Data Lab - ${p.name()}|">KBO Data Lab - 선수</title>
 </head>
 <body>
 
@@ -32,65 +32,204 @@
   </div>
 </div>
 
-<main>
-  <div class="league-card">
-    <div class="player-header">
-      <div class="crest" th:style="'background:' + ${badgeColor}" th:text="${badgeCode}">SS</div>
-      <div>
-        <h1 th:text="${player.name}">선수명</h1>
-        <div class="meta">
-          <span th:text="${player.teamName}">팀</span> ·
-          <span th:text="${isPitcher} ? '투수' : '타자'">타자</span>
-          <span th:if="${player.backNumber != null}" th:text="' · #' + ${player.backNumber}"> · #0</span>
-        </div>
-      </div>
+<main class="tm">
+  <a class="tm-back" th:href="@{/players}">← 선수</a>
+
+  <header class="tm-hero">
+    <span class="crest tm-crest" th:style="|background:${badge.color()}|" th:text="${badge.code()}" aria-hidden="true">LG</span>
+    <div class="tm-hero-text">
+      <h1 class="tm-h1" th:text="${p.name()}">선수</h1>
+      <p class="tm-record">
+        <span th:text="|${p.season()} 시즌|">2026 시즌</span>
+        <a th:if="${p.teamId() != null}" class="pp-team" th:href="@{/teams/{id}(id=${p.teamId()}, season=${p.season()})}" th:text="${p.teamName()}">LG</a>
+        <span th:text="${showPitcher} ? '투수' : '타자'">타자</span>
+      </p>
     </div>
+  </header>
 
-    <table class="data-table" th:if="${!isPitcher}">
-      <thead>
-        <tr>
-          <th>시즌</th><th>경기</th><th>타율</th><th>안타</th><th>홈런</th><th>타점</th>
-          <th>출루율</th><th>장타율</th><th>OPS</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr th:each="r : ${records}">
-          <td th:text="${r.season}">2026</td>
-          <td th:text="${r.gamesPlayed}">0</td>
-          <td th:text="${r.battingAverage}">-</td>
-          <td th:text="${r.hits}">-</td>
-          <td th:text="${r.homeRuns}">-</td>
-          <td th:text="${r.rbi}">-</td>
-          <td th:text="${r.onBasePercentage}">-</td>
-          <td th:text="${r.sluggingPercentage}">-</td>
-          <td th:text="${r.ops}">-</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <table class="data-table" th:if="${isPitcher}">
-      <thead>
-        <tr>
-          <th>시즌</th><th>경기</th><th>방어율</th><th>승</th><th>패</th><th>세이브</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr th:each="r : ${records}">
-          <td th:text="${r.season}">2026</td>
-          <td th:text="${r.gamesPlayed}">0</td>
-          <td th:text="${r.era}">-</td>
-          <td th:text="${r.wins}">-</td>
-          <td th:text="${r.losses}">-</td>
-          <td th:text="${r.saves}">-</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <div th:if="${#lists.isEmpty(records)}" style="padding: 24px 20px; color: var(--text-faint);">
-      아직 기록된 시즌 데이터가 없어요.
-    </div>
+  <div class="pp-filters">
+    <nav class="pill-group" aria-label="시즌">
+      <a class="pill" th:each="s : ${p.seasons()}" th:text="${s}" th:href="@{/players/{id}(id=${p.id()}, season=${s})}"
+         th:classappend="${s == p.season()} ? 'active'" th:attr="aria-current=${s == p.season()} ? 'page' : null">2026</a>
+    </nav>
+    <nav class="pill-group" aria-label="기록 구분" th:if="${p.batter() != null and p.pitcher() != null}">
+      <a class="pill" th:href="@{/players/{id}(id=${p.id()}, season=${p.season()}, view='batter')}" th:classappend="${!showPitcher} ? 'active'">타격</a>
+      <a class="pill" th:href="@{/players/{id}(id=${p.id()}, season=${p.season()}, view='pitcher')}" th:classappend="${showPitcher} ? 'active'">투구</a>
+    </nav>
   </div>
+
+  <div class="pp-wpa" th:each="w : ${p.wpa()}" th:if="${(w.role() == '투수') == showPitcher}">
+    <span class="pp-wpa-label">승리 기여도 (WPA)</span>
+    <b class="pp-wpa-value" th:text="${w.value()}">+7.82</b>
+    <a class="wpa-moment" th:if="${w.bestGameId() != null and w.bestMoment() != null}" th:href="@{/matches/{id}(id=${w.bestGameId()})}">
+      <span th:text="${w.bestMoment()}">8월 4일 9회말 홈런</span>
+      <span class="wpa-point" th:text="${w.bestPoint()}">+42%p</span>
+    </a>
+  </div>
+
+  <!-- ===== 타자 ===== -->
+  <th:block th:if="${!showPitcher}" th:with="b=${p.batter()}">
+    <dl class="tm-stats pp-stats">
+      <div><dt>타율</dt><dd th:text="${b.season().slash().avg()}">.300</dd></div>
+      <div><dt>출루율</dt><dd th:text="${b.season().slash().obp()}">.380</dd></div>
+      <div><dt>장타율</dt><dd th:text="${b.season().slash().slg()}">.500</dd></div>
+      <div><dt>OPS</dt><dd th:text="${b.season().slash().ops()}">.880</dd></div>
+      <div><dt>홈런</dt><dd th:text="${b.season().hr()}">20</dd></div>
+      <div><dt>타석</dt><dd th:text="${b.season().pa()}">600</dd></div>
+      <div><dt>볼넷</dt><dd th:text="${b.season().bb()}">60</dd></div>
+      <div><dt>삼진 비율</dt><dd th:text="${b.season().slash().kRate()}">18.0%</dd></div>
+    </dl>
+
+    <div class="tm-grid">
+      <section class="tm-card" aria-labelledby="pp-sit">
+        <div class="tm-card-head"><h2 id="pp-sit" class="tm-h2">상황별</h2></div>
+        <table class="data-table tm-table">
+          <thead><tr><th scope="col" class="tm-left">상황</th><th scope="col">타석</th><th scope="col">타율</th><th scope="col">출루율</th><th scope="col" class="st-opt">장타율</th><th scope="col">OPS</th></tr></thead>
+          <tbody>
+            <tr th:each="x : ${b.situations()}">
+              <td class="tm-left" th:text="${x.label()}">주자 없음</td><td th:text="${x.pa()}">300</td>
+              <td th:text="${x.avg()}">.300</td><td th:text="${x.obp()}">.350</td><td class="st-opt" th:text="${x.slg()}">.450</td><td th:text="${x.ops()}">.800</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="tm-card" aria-labelledby="pp-zone">
+        <div class="tm-card-head">
+          <h2 id="pp-zone" class="tm-h2">코스별 타율</h2>
+          <p class="tm-sub">타석이 끝난 공의 위치, 포수 시점. 가운데 3×3이 스트라이크 존이고 흐린 칸은 10타수 미만입니다.</p>
+        </div>
+        <div th:replace="~{fragments/zone :: zonegrid(${b.zones()})}"></div>
+      </section>
+    </div>
+
+    <section class="tm-card" aria-labelledby="pp-pitch">
+      <div class="tm-card-head">
+        <h2 id="pp-pitch" class="tm-h2">구종별 상대</h2>
+        <p class="tm-sub">스윙률 = 스윙 ÷ 본 공, 헛스윙률 = 헛스윙 ÷ 스윙. 타율은 그 구종으로 끝난 타석 기준입니다.</p>
+      </div>
+      <table class="data-table tm-table">
+        <thead><tr><th scope="col" class="tm-left">구종</th><th scope="col">본 공</th><th scope="col">스윙률</th><th scope="col">헛스윙률</th><th scope="col">타율</th><th scope="col" class="st-opt">타수</th></tr></thead>
+        <tbody>
+          <tr th:each="t : ${b.pitchTypes()}">
+            <td class="tm-left" th:text="${t.name()}">직구</td><td th:text="${t.count()}">900</td>
+            <td th:text="${t.usage()}">45.0%</td><td th:text="${t.whiff()}">20.0%</td>
+            <td th:text="${t.third()}" th:classappend="${t.sample() < 10} ? 'pp-thin'">.300</td><td class="st-opt" th:text="${t.sample()}">200</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="tm-card" aria-labelledby="pp-career">
+      <h2 id="pp-career" class="tm-h2">시즌별 기록</h2>
+      <table class="data-table tm-table">
+        <thead><tr><th scope="col" class="tm-left">시즌</th><th scope="col">경기</th><th scope="col">타석</th><th scope="col">타율</th><th scope="col" class="st-opt">출루율</th><th scope="col" class="st-opt">장타율</th><th scope="col">OPS</th><th scope="col">홈런</th></tr></thead>
+        <tbody>
+          <tr th:each="c : ${b.career()}" th:classappend="${c.season() == p.season()} ? 'pp-current'">
+            <td class="tm-left" th:text="${c.season()}">2026</td><td th:text="${c.games()}">140</td><td th:text="${c.pa()}">600</td>
+            <td th:text="${c.slash().avg()}">.300</td><td class="st-opt" th:text="${c.slash().obp()}">.380</td><td class="st-opt" th:text="${c.slash().slg()}">.500</td>
+            <td th:text="${c.slash().ops()}">.880</td><td th:text="${c.hr()}">20</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="tm-card" aria-labelledby="pp-games">
+      <h2 id="pp-games" class="tm-h2">마지막 10경기</h2>
+      <ol class="tm-recent pp-games">
+        <li th:each="g : ${b.games()}"><a th:href="@{/matches/{id}(id=${g.gameId()})}">
+          <span class="tm-recent-date" th:text="${g.date()}">9월 30일</span>
+          <span class="pp-opp" th:text="|${g.home() ? 'vs' : '@'} ${p.teamNames()[g.opponentId()]}|">vs KT</span>
+          <span class="pp-line" th:text="${g.line()}">4타수 2안타</span>
+        </a></li>
+      </ol>
+    </section>
+  </th:block>
+
+  <!-- ===== 투수 ===== -->
+  <th:block th:if="${showPitcher}" th:with="t=${p.pitcher()}">
+    <dl class="tm-stats pp-stats">
+      <div><dt>이닝</dt><dd th:text="${t.season().innings()}">150</dd></div>
+      <div><dt>9이닝당 실점</dt><dd th:text="${t.season().ra9()}">3.50</dd></div>
+      <div><dt>WHIP</dt><dd th:text="${t.season().whip()}">1.20</dd></div>
+      <div><dt>피안타율</dt><dd th:text="${t.season().oppAvg()}">.250</dd></div>
+      <div><dt>탈삼진 비율</dt><dd th:text="${t.season().kRate()}">22.0%</dd></div>
+      <div><dt>볼넷 비율</dt><dd th:text="${t.season().bbRate()}">7.0%</dd></div>
+      <div><dt>상대 타자</dt><dd th:text="${t.season().bf()}">600</dd></div>
+      <div><dt>투구 수</dt><dd th:text="${t.season().pitches()}">2400</dd></div>
+    </dl>
+    <p class="tm-note">데이터에 자책점 구분이 없어 평균자책점 대신 9이닝당 실점(자책 아닌 실점 포함)을 씁니다.</p>
+
+    <section class="tm-card" aria-labelledby="pp-arsenal">
+      <div class="tm-card-head">
+        <h2 id="pp-arsenal" class="tm-h2">구종</h2>
+        <p class="tm-sub">헛스윙률 = 헛스윙 ÷ 스윙, 존 비율 = 스트라이크 존에 들어간 공의 비율.</p>
+      </div>
+      <ul class="pp-arsenal">
+        <li th:each="a : ${t.arsenal()}">
+          <div class="pp-arsenal-head">
+            <span class="pp-arsenal-name" th:text="${a.name()}">직구</span>
+            <span class="pp-arsenal-share" th:text="|${a.usage()} · ${a.count()}구|">45.0% · 1000구</span>
+          </div>
+          <div class="pp-bar" aria-hidden="true"><span th:style="|width:${a.sample() / 10.0}%|"></span></div>
+          <div class="pp-arsenal-stats">
+            <span>평균 <b th:text="${a.speed()}">145.0</b>km/h</span>
+            <span>최고 <b th:text="${a.maxSpeed()}">152</b>km/h</span>
+            <span>헛스윙률 <b th:text="${a.whiff()}">20.0%</b></span>
+            <span>존 비율 <b th:text="${a.third()}">50.0%</b></span>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <div class="tm-grid">
+      <section class="tm-card" aria-labelledby="pp-split">
+        <div class="tm-card-head"><h2 id="pp-split" class="tm-h2">좌우 타자 상대</h2></div>
+        <table class="data-table tm-table">
+          <thead><tr><th scope="col" class="tm-left">상대</th><th scope="col">타석</th><th scope="col">피안타율</th><th scope="col">피OPS</th><th scope="col">탈삼진 비율</th></tr></thead>
+          <tbody>
+            <tr th:each="x : ${t.splits()}">
+              <td class="tm-left" th:text="${x.label()}">좌타자 상대</td><td th:text="${x.pa()}">300</td>
+              <td th:text="${x.avg()}">.250</td><td th:text="${x.ops()}">.700</td><td th:text="${x.kRate()}">20.0%</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="tm-card" aria-labelledby="pp-pzone">
+        <div class="tm-card-head">
+          <h2 id="pp-pzone" class="tm-h2">투구 위치</h2>
+          <p class="tm-sub">던진 공 전체의 위치 비율, 포수 시점. 가운데 3×3이 스트라이크 존입니다.</p>
+        </div>
+        <div th:replace="~{fragments/zone :: zonegrid(${t.zones()})}"></div>
+      </section>
+    </div>
+
+    <section class="tm-card" aria-labelledby="pp-pcareer">
+      <h2 id="pp-pcareer" class="tm-h2">시즌별 기록</h2>
+      <table class="data-table tm-table">
+        <thead><tr><th scope="col" class="tm-left">시즌</th><th scope="col">경기</th><th scope="col">이닝</th><th scope="col">9이닝당 실점</th><th scope="col" class="st-opt">WHIP</th><th scope="col">탈삼진</th><th scope="col" class="st-opt">볼넷</th></tr></thead>
+        <tbody>
+          <tr th:each="c : ${t.career()}" th:classappend="${c.season() == p.season()} ? 'pp-current'">
+            <td class="tm-left" th:text="${c.season()}">2026</td><td th:text="${c.games()}">30</td><td th:text="${c.innings()}">150</td>
+            <td th:text="${c.ra9()}">3.50</td><td class="st-opt" th:text="${c.whip()}">1.20</td><td th:text="${c.so()}">150</td><td class="st-opt" th:text="${c.bb()}">40</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="tm-card" aria-labelledby="pp-pgames">
+      <h2 id="pp-pgames" class="tm-h2">마지막 10경기</h2>
+      <ol class="tm-recent pp-games">
+        <li th:each="g : ${t.games()}"><a th:href="@{/matches/{id}(id=${g.gameId()})}">
+          <span class="tm-recent-date" th:text="${g.date()}">9월 30일</span>
+          <span class="pp-opp" th:text="|${g.home() ? 'vs' : '@'} ${p.teamNames()[g.opponentId()]}|">vs KT</span>
+          <span class="pp-line" th:text="${g.line()}">6이닝 · 피안타 5 · 실점 2</span>
+        </a></li>
+      </ol>
+    </section>
+  </th:block>
 </main>
+
 
 
 </body>

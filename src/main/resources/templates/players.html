@@ -40,14 +40,14 @@
 
   <div class="league-card">
     <div class="match-list">
-      <a class="player-row" th:each="p : ${results}" th:href="@{/players/{id}(id=${p.id})}">
+      <a class="player-row" th:each="p : ${results}" th:href="@{/players/{id}(id=${p.id()})}">
         <div class="player-row-left">
-          <div class="player-name" th:text="${p.name}">선수명</div>
+          <div class="player-name" th:text="${p.name()}">선수명</div>
         </div>
         <div class="player-meta">
-          <span th:text="${p.teamName}">팀</span> ·
-          <span th:text="${p.position == 'PITCHER'} ? '투수' : '타자'">타자</span>
-          <span th:if="${p.backNumber != null}" th:text="' · #' + ${p.backNumber}"> · #0</span>
+          <span th:text="${p.teamName()}">팀</span> ·
+          <span th:text="${p.role()}">타자</span> ·
+          <span th:text="|${p.season()} 시즌|">2026 시즌</span>
         </div>
       </a>
 
@@ -88,7 +88,7 @@
         <span class="wpa-rank" th:text="${l.rank()}">1</span>
         <span class="crest" th:style="|background:${row.badge().color()}|" th:text="${row.badge().code()}" aria-hidden="true">KW</span>
         <div class="wpa-who">
-          <div class="wpa-name"><span th:text="${l.name()}">선수</span> <span class="wpa-team" th:text="${l.teamName()}">키움</span></div>
+          <div class="wpa-name"><a class="wpa-person" th:href="@{/players/{id}(id=${l.personId()}, season=${wpaSeason})}" th:text="${l.name()}">선수</a> <span class="wpa-team" th:text="${l.teamName()}">키움</span></div>
           <div class="wpa-sub">
             <span th:text="|${wpaRole == 'pitcher' ? '상대 타석' : '타석'} ${l.pa()}|">타석 523</span>
             <span th:text="|${l.plus()} / ${l.minus()}|">+6.10 / −4.00</span>

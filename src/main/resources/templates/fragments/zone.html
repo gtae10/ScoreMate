@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- 코스 격자 (5×5, 가운데 3×3이 스트라이크 존) -->
+<th:block th:fragment="zonegrid(grid)">
+  <table class="pp-zone" th:if="${grid.total() > 0}">
+    <caption class="sr-only" th:text="|코스별 ${grid.metric()}, 5×5 격자, 가운데 3×3이 스트라이크 존|">코스별</caption>
+    <tbody>
+      <tr th:each="row : ${grid.rows()}">
+        <td th:each="c : ${row}" th:classappend="|lv${c.level()} ${c.inZone() ? 'in' : 'out'} ${c.thin() ? 'thin' : ''}|"
+            th:title="${c.sample()}">
+          <span class="pp-zone-v" th:text="${c.text()}">.300</span>
+          <span class="pp-zone-n" th:text="${c.sample()}">20타수</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="tm-empty" th:if="${grid.total() == 0}">위치 기록이 없습니다.</p>
+</th:block>
+</body>
+</html>

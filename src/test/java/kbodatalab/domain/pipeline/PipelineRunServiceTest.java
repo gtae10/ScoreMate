@@ -45,6 +45,25 @@ class PipelineRunServiceTest {
     }
 
     @Test
+    void 성공한_실행은_건너뛴_단계와_이유를_한_줄로_요약한다() {
+        var skipped = new PipelineRunService.Step("학습", "train_win_prob", "skipped", "건너뜀", 0, null, null);
+        var verify = new PipelineRunService.Step("검증", "validate_models", "skipped", "건너뜀", 0, null, null);
+        var load = new PipelineRunService.Step("적재", "load_raw", "success", "성공", 1, "바뀐 시즌 없음", "3초");
+        var loadNew = new PipelineRunService.Step("적재", "load_raw", "success", "성공", 1, "시즌 1개 처리", "1분 4초");
+
+        assertThat(PipelineRunService.summary("SUCCESS", List.of(load, skipped, verify)))
+                .isEqualTo("새로 들어온 데이터가 없어 학습·검증은 건너뛰고 이전 결과를 그대로 씁니다.");
+        var aggregate = new PipelineRunService.Step("집계", "build_aggregates", "skipped", "건너뜀", 0, null, null);
+        assertThat(PipelineRunService.summary("SUCCESS", List.of(load, aggregate)))
+                .isEqualTo("새로 들어온 데이터가 없어 집계는 건너뛰고 이전 결과를 그대로 씁니다.");
+        assertThat(PipelineRunService.summary("SUCCESS", List.of(loadNew))).isEqualTo("새 데이터를 반영해 모든 단계를 다시 실행했습니다.");
+        assertThat(PipelineRunService.summary("SUCCESS", List.of(load))).isEqualTo("모든 단계를 실행했습니다.");
+        assertThat(PipelineRunService.summary("FAILED", List.of(load, skipped))).isNull();
+        assertThat(PipelineRunService.hasFinalConsonant("변환")).isTrue();
+        assertThat(PipelineRunService.hasFinalConsonant("버전 확인·집계")).isFalse();
+    }
+
+    @Test
     void 기록이_없으면_빈_이력이다() {
         History h = PipelineRunService.build(List.of(), List.of(), null);
         assertThat(h.runs()).isEmpty();

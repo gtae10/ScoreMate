@@ -58,9 +58,33 @@ public class PipelineRunService {
                 "schedule".equals(r.trigger()) ? "예약" : "manual".equals(r.trigger()) ? "수동" : r.trigger(),
                 "prefect".equals(r.runner()) ? "Prefect" : null, r.options(), r.status().toLowerCase(),
                 statusLabel(r.status()), seconds(r.startedAt(), r.finishedAt()), errorLabel(r.error()),
+                summary(r.status(), byRun.getOrDefault(r.id(), List.of())),
                 byRun.getOrDefault(r.id(), List.of()))).toList();
         long failed = runs.stream().filter(r -> "FAILED".equals(r.status())).count();
         return new History(views, lastSuccess, (int) failed);
+    }
+
+    /**
+     * 성공한 실행이 무엇을 했는지 한 줄로. 새 데이터가 없으면 뒤 단계는 일부러 건너뛰는데(증분 처리),
+     * 단계 칸의 "건너뜀"만으로는 이유가 안 보여서 따로 적는다. 실패·진행 중은 null (오류 줄이 따로 있다).
+     */
+    static String summary(String status, List<Step> steps) {
+        if (!"SUCCESS".equals(status) || steps.isEmpty()) {
+            return null;
+        }
+        List<String> skipped = steps.stream().filter(s -> "skipped".equals(s.status())).map(Step::label).toList();
+        if (!skipped.isEmpty()) {
+            String names = String.join("·", skipped);
+            return "새로 들어온 데이터가 없어 " + names + (hasFinalConsonant(names) ? "은" : "는")
+                    + " 건너뛰고 이전 결과를 그대로 씁니다.";
+        }
+        boolean newData = steps.stream().anyMatch(s -> s.note() != null && s.note().matches("시즌 \\d+개 처리"));
+        return newData ? "새 데이터를 반영해 모든 단계를 다시 실행했습니다." : "모든 단계를 실행했습니다.";
+    }
+
+    static boolean hasFinalConsonant(String word) {
+        char c = word.charAt(word.length() - 1);
+        return c >= '가' && c <= '힣' && (c - '가') % 28 != 0;
     }
 
     /** 실행기가 남기는 "predictions 실패"를 "예측 단계 실패"로. 그 밖의 오류(예외 메시지)는 그대로. */
@@ -106,7 +130,8 @@ public class PipelineRunService {
     }
 
     public record Run(long id, LocalDateTime startedAt, String trigger, String runner, String options,
-                      String status, String statusLabel, String duration, String error, List<Step> steps) {
+                      String status, String statusLabel, String duration, String error, String summary,
+                      List<Step> steps) {
     }
 
     public record Step(String label, String name, String status, String statusLabel, int attempts, String note,

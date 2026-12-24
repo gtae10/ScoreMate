@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.ui.ExtendedModelMap;
 import org.springframework.ui.Model;
+import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -71,6 +72,7 @@ class PageControllerTest {
         assertThat(view).isEqualTo("standings");
         assertThat(model.containsAttribute("standings")).isTrue();
         assertThat(model.containsAttribute("season")).isTrue();
+        assertThat(model.containsAttribute("seasons")).isTrue();
     }
 
     @Test
@@ -93,6 +95,14 @@ class PageControllerTest {
 
         assertThat(view).isEqualTo("players");
         assertThat(model.getAttribute("searched")).isEqualTo(true);
+    }
+
+    @Test
+    void 없는_팀과_선수_상세는_404다() {
+        assertThatThrownBy(() -> standingsPageController.team(-1L, null, new ExtendedModelMap()))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> playerPageController.playerDetail(-1L, null, null, new ExtendedModelMap()))
+                .isInstanceOf(ResponseStatusException.class);
     }
 
     @Test

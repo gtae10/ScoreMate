@@ -65,6 +65,8 @@
         </span>
       </div>
 
+      <p class="pl-note" th:if="${run.summary() != null}" th:text="${run.summary()}">새로 들어온 데이터가 없어 학습·예측·검증은 건너뛰고 이전 결과를 그대로 씁니다.</p>
+
       <ol class="pl-steps" aria-label="단계별 결과">
         <li th:each="step : ${run.steps()}" class="pl-step" th:classappend="${step.status()}"
             th:title="${step.note() != null} ? |${step.label()}: ${step.statusLabel()} (${step.note()})| : |${step.label()}: ${step.statusLabel()}|">

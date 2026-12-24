@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+  <title th:text="|KBO Data Lab - ${team.teamName()} ${season}|">KBO Data Lab - 팀</title>
+</head>
+<body>
+
+<div class="header-stack">
+  <div class="topbar">
+    <a class="logo" th:href="@{/}">
+      <div class="logo-mark">KD</div>
+      KBO Data Lab
+    </a>
+
+    <nav class="primary-nav">
+      <a th:href="@{/}">경기</a>
+      <a class="active" th:href="@{/standings}">순위</a>
+      <a th:href="@{/players}">선수</a>
+      <a th:href="@{/pipeline}">파이프라인</a>
+    </nav>
+
+    <div class="top-actions">
+      <div class="icon-btn" title="검색">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="M21 21L16.65 16.65" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main class="tm">
+  <a class="tm-back" th:href="@{/standings(season=${season})}">← 순위표</a>
+
+  <header class="tm-hero">
+    <span class="crest tm-crest" th:style="|background:${badge.color()}|" th:text="${badge.code()}" aria-hidden="true">LG</span>
+    <div class="tm-hero-text">
+      <h1 class="tm-h1" th:text="${team.teamName()}">LG</h1>
+      <p class="tm-record">
+        <span th:text="|${season} 시즌 ${team.record().rank()}위|">2026 시즌 1위</span>
+        <span th:text="|${team.record().wins()}승 ${team.record().losses()}패 ${team.record().draws()}무|">80승 60패 4무</span>
+        <span th:text="|승률 ${team.record().pct()}|">승률 .571</span>
+      </p>
+    </div>
+  </header>
+
+  <nav class="pill-group tm-seasons" aria-label="시즌">
+    <a class="pill" th:each="s : ${seasons}" th:text="${s}" th:href="@{/teams/{id}(id=${team.teamId()}, season=${s})}"
+       th:classappend="${s == season} ? 'active'" th:attr="aria-current=${s == season} ? 'page' : null">2026</a>
+  </nav>
+
+  <dl class="tm-stats">
+    <div><dt>게임차</dt><dd th:text="${team.record().gamesBehind() == '-'} ? '1위' : ${team.record().gamesBehind()}">-</dd></div>
+    <div><dt>경기당 득점</dt><dd th:text="${team.runsPerGame()}">5.12</dd></div>
+    <div><dt>경기당 실점</dt><dd th:text="${team.allowedPerGame()}">4.31</dd></div>
+    <div><dt>득실로 본 기대 승률</dt><dd th:text="${team.pythagPct()}">.560</dd></div>
+  </dl>
+  <p class="tm-note" th:text="|${team.luckText()}.|">득실로 본 기대보다 2승 더 거뒀습니다.</p>
+
+  <section class="tm-card" aria-labelledby="tm-trend">
+    <div class="tm-card-head">
+      <h2 id="tm-trend" class="tm-h2">승패 마진 추이</h2>
+      <p class="tm-sub">승 − 패. 0선 위면 5할 이상입니다.</p>
+    </div>
+    <figure class="tm-chart">
+      <svg th:attr="viewBox=|0 0 ${team.trend().width()} ${team.trend().height()}|" preserveAspectRatio="none" role="img"
+           th:aria-label="|${team.trend().games()}경기 동안 승패 마진. 최고 ${team.trend().peak()}, 최저 ${team.trend().low()}, 마지막 ${team.trend().last()}|">
+        <line class="tm-zero" x1="0" th:attr="x2=${team.trend().width()},y1=${team.trend().zeroY()},y2=${team.trend().zeroY()}" />
+        <path class="tm-line" th:attr="d=${team.trend().path()}" vector-effect="non-scaling-stroke" />
+      </svg>
+      <figcaption class="tm-chart-legend">
+        <span>최고 <b th:text="${team.trend().peak()}">+18</b> <small th:text="|${team.trend().peakGame()}경기째|">102경기째</small></span>
+        <span>최저 <b th:text="${team.trend().low()}">−3</b> <small th:text="|${team.trend().lowGame()}경기째|">9경기째</small></span>
+        <span>마지막 <b th:text="${team.trend().last()}">+14</b></span>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section class="tm-card" aria-labelledby="tm-h2h">
+    <div class="tm-card-head">
+      <h2 id="tm-h2h" class="tm-h2">상대 전적</h2>
+      <p class="tm-sub">상대 팀 순위 순서. 팀을 누르면 그 팀 상세로 갑니다.</p>
+    </div>
+    <table class="data-table tm-table">
+      <thead><tr><th scope="col" class="tm-left">상대</th><th scope="col">승</th><th scope="col">패</th><th scope="col">무</th><th scope="col">승률</th><th scope="col" class="st-opt">득점</th><th scope="col" class="st-opt">실점</th></tr></thead>
+      <tbody>
+        <tr th:each="h, it : ${team.headToHead()}" th:with="b=${opponentBadges[it.index]}">
+          <td class="tm-left">
+            <a class="team-cell st-link" th:href="@{/teams/{id}(id=${h.teamId()}, season=${season})}">
+              <span class="crest" th:style="|background:${b.color()}|" th:text="${b.code()}" aria-hidden="true">KT</span>
+              <span th:text="${h.teamName()}">KT</span>
+              <small class="tm-rank" th:text="|${h.rank()}위|">2위</small>
+            </a>
+          </td>
+          <td th:text="${h.wins()}">9</td>
+          <td th:text="${h.losses()}">7</td>
+          <td th:text="${h.draws()}">0</td>
+          <td class="tm-pct" th:classappend="|is-${h.tone()}|" th:text="${h.pct()}">.563</td>
+          <td class="st-opt" th:text="${h.runsFor()}">80</td>
+          <td class="st-opt" th:text="${h.runsAgainst()}">70</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <div class="tm-grid">
+    <section class="tm-card" aria-labelledby="tm-split">
+      <h2 id="tm-split" class="tm-h2">상황별</h2>
+      <table class="data-table tm-table">
+        <thead><tr><th scope="col" class="tm-left">구분</th><th scope="col">승</th><th scope="col">패</th><th scope="col">무</th><th scope="col">승률</th></tr></thead>
+        <tbody>
+          <tr th:each="s : ${team.splits()}">
+            <td class="tm-left" th:text="${s.label()}">홈</td>
+            <td th:text="${s.wins()}">40</td><td th:text="${s.losses()}">30</td><td th:text="${s.draws()}">2</td>
+            <td class="tm-pct" th:text="${s.pct()}">.571</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section class="tm-card" aria-labelledby="tm-month">
+      <h2 id="tm-month" class="tm-h2">월별</h2>
+      <table class="data-table tm-table">
+        <thead><tr><th scope="col" class="tm-left">월</th><th scope="col">승</th><th scope="col">패</th><th scope="col">무</th><th scope="col">승률</th></tr></thead>
+        <tbody>
+          <tr th:each="s : ${team.months()}">
+            <td class="tm-left" th:text="${s.label()}">4월</td>
+            <td th:text="${s.wins()}">14</td><td th:text="${s.losses()}">10</td><td th:text="${s.draws()}">0</td>
+            <td class="tm-pct" th:text="${s.pct()}">.583</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <section class="tm-card" aria-labelledby="tm-metrics" th:unless="${#lists.isEmpty(team.metrics())}">
+    <div class="tm-card-head">
+      <h2 id="tm-metrics" class="tm-h2">공격과 수비</h2>
+      <p class="tm-sub">타석 기록으로 계산. 순위는 10개 팀 중 좋은 쪽부터 셉니다.</p>
+    </div>
+    <ul class="tm-metrics">
+      <li th:each="m : ${team.metrics()}">
+        <span class="tm-metric-label" th:text="${m.label()}">타율</span>
+        <span class="tm-metric-value" th:text="${m.value()}">.271</span>
+        <span class="tm-metric-rank" th:classappend="${m.rank() <= 3} ? 'is-top' : (${m.rank() >= m.of() - 2} ? 'is-bottom' : '')"
+              th:text="|리그 ${m.rank()}위|">리그 2위</span>
+      </li>
+    </ul>
+  </section>
+
+  <div class="tm-grid">
+    <section class="tm-card" aria-labelledby="tm-wpa">
+      <div class="tm-card-head">
+        <h2 id="tm-wpa" class="tm-h2">승리 기여도 상위</h2>
+        <p class="tm-sub">WPA, 1.00 = 1승만큼</p>
+      </div>
+      <p class="tm-empty" th:if="${#lists.isEmpty(topBatters) and #lists.isEmpty(topPitchers)}">이 시즌 WPA가 아직 계산되지 않았습니다.</p>
+      <h3 class="tm-h3" th:unless="${#lists.isEmpty(topBatters)}">타자</h3>
+      <ol class="tm-people">
+        <li th:each="p : ${topBatters}"><a th:href="@{/players/{id}(id=${p.personId()}, season=${season})}"><span th:text="${p.name()}">오스틴</span><b th:text="${p.wpa()}">+7.82</b></a></li>
+      </ol>
+      <h3 class="tm-h3" th:unless="${#lists.isEmpty(topPitchers)}">투수</h3>
+      <ol class="tm-people">
+        <li th:each="p : ${topPitchers}"><a th:href="@{/players/{id}(id=${p.personId()}, season=${season})}"><span th:text="${p.name()}">임찬규</span><b th:text="${p.wpa()}">+3.10</b></a></li>
+      </ol>
+    </section>
+    <section class="tm-card" aria-labelledby="tm-recent">
+      <h2 id="tm-recent" class="tm-h2">마지막 10경기</h2>
+      <ol class="tm-recent">
+        <li th:each="r : ${team.recent()}">
+          <a th:href="@{/matches/{id}(id=${r.gameId()})}">
+            <span class="tm-result" th:classappend="|is-${r.tone()}|" th:text="${r.result()}">승</span>
+            <span class="tm-recent-date" th:text="${r.date()}">9월 30일</span>
+            <span class="tm-recent-opp" th:text="${r.opponent()}">vs KT</span>
+            <span class="tm-recent-score" th:text="${r.score()}">5 : 3</span>
+          </a>
+        </li>
+      </ol>
+    </section>
+  </div>
+</main>
+
+
+</body>
+</html>

@@ -33,55 +33,57 @@
 </div>
 
 <main>
-  <div class="league-card">
-    <div class="league-head" style="cursor:default;">
-      <div class="league-head-left">
-        <div class="league-badge">KBO</div>
-        <div>
-          <div class="league-name">KBO 리그 순위</div>
-          <div class="league-sub" th:text="${season} + ' 시즌'">2026 시즌</div>
-        </div>
-      </div>
-    </div>
+  <header class="tm-pagehead">
+    <h1 class="tm-h1">KBO 리그 순위</h1>
+    <nav class="pill-group" aria-label="시즌" th:unless="${#lists.isEmpty(seasons)}">
+      <a class="pill" th:each="s : ${seasons}" th:text="${s}" th:href="@{/standings(season=${s})}"
+         th:classappend="${s == season} ? 'active'" th:attr="aria-current=${s == season} ? 'page' : null">2026</a>
+    </nav>
+  </header>
 
-    <table class="data-table">
+  <div class="league-card">
+    <table class="data-table st-table">
+      <caption class="sr-only" th:text="|${season} 시즌 순위. 팀 이름을 누르면 팀 상세로 이동합니다.|">순위</caption>
       <thead>
         <tr>
-          <th style="width:40px;">순위</th>
-          <th style="text-align:left; padding-left:20px;">팀</th>
-          <th>승</th>
-          <th>패</th>
-          <th>무</th>
-          <th>승률</th>
-          <th>게임차</th>
-          <th>연속</th>
+          <th scope="col" class="st-rank">순위</th>
+          <th scope="col" class="st-team">팀</th>
+          <th scope="col">승</th>
+          <th scope="col">패</th>
+          <th scope="col">무</th>
+          <th scope="col">승률</th>
+          <th scope="col">게임차</th>
+          <th scope="col" class="st-opt">최근 10경기</th>
+          <th scope="col" class="st-opt">연속</th>
+          <th scope="col" class="st-opt">득실차</th>
         </tr>
       </thead>
       <tbody>
-        <tr th:each="s : ${standings}">
-          <td class="rank-cell" th:text="${s.rank}">1</td>
-          <td style="padding-left:20px;">
-            <div class="team-cell">
-              <div class="crest" th:style="'background:' + ${s.color}" th:text="${s.code}">SS</div>
-              <span th:text="${s.teamName}">삼성</span>
-            </div>
+        <tr th:each="v : ${standings}" th:with="s=${v.row()}">
+          <td class="rank-cell" th:text="${s.rank()}">1</td>
+          <td class="st-team">
+            <a class="team-cell st-link" th:href="@{/teams/{id}(id=${s.teamId()}, season=${season})}">
+              <span class="crest" th:style="|background:${v.badge().color()}|" th:text="${v.badge().code()}" aria-hidden="true">SS</span>
+              <span th:text="${s.teamName()}">삼성</span>
+            </a>
           </td>
-          <td th:text="${s.wins}">0</td>
-          <td th:text="${s.losses}">0</td>
-          <td th:text="${s.draws}">0</td>
-          <td th:text="${#numbers.formatDecimal(s.winRate, 1, 3)}">0.000</td>
-          <td th:text="${s.gamesBehind}">0.0</td>
-          <td th:text="${s.streak}"
-              th:style="${s.streak != null and #strings.contains(s.streak,'W')} ? 'color:#33c17a' : (${s.streak != null and #strings.contains(s.streak,'L')} ? 'color:#e0525a' : '')">5W</td>
+          <td th:text="${s.wins()}">0</td>
+          <td th:text="${s.losses()}">0</td>
+          <td th:text="${s.draws()}">0</td>
+          <td class="st-pct" th:text="${s.pct()}">.000</td>
+          <td th:text="${s.gamesBehind()}">-</td>
+          <td class="st-opt" th:text="${s.last10()}">6승 4패</td>
+          <td class="st-opt" th:text="${s.streak()}"
+              th:classappend="${#strings.endsWith(s.streak(), '연승')} ? 'is-win' : (${#strings.endsWith(s.streak(), '연패')} ? 'is-lose' : '')">3연승</td>
+          <td class="st-opt" th:text="${s.runDiff()}">+12</td>
         </tr>
         <tr th:if="${#lists.isEmpty(standings)}">
-          <td colspan="8" style="padding: 30px 0; color: var(--text-faint); font-family:'Inter',sans-serif;">
-            아직 순위표 데이터가 없어요.
-          </td>
+          <td colspan="10" class="st-empty">아직 끝난 경기가 없어 순위를 만들 수 없습니다.</td>
         </tr>
       </tbody>
     </table>
   </div>
+  <p class="tm-foot">승률 = 승 ÷ (승 + 패), 무승부는 빼고 계산합니다. 경기 결과에서 직접 계산한 값입니다.</p>
 </main>
 
 
